@@ -1,0 +1,366 @@
+/*
+ * Firmware updates over the internet, for the board that joins Wi-Fi (board A,
+ * or a single board). Board B never needs this: board A passes its own
+ * firmware on over the link once it is running it.
+ *
+ * Where: firmware/ota.json beside the install page, on the primary host and
+ * then the fallback (different registrars: see node.h). It names the release,
+ * its build, the firmware file with its size and SHA-256, and the fingerprint
+ * of the key that signed it. "enabled": false keeps a release on the page for
+ * USB installs without sending it to boards.
+ *
+ * When: a few minutes after start, then every 6 hours, each board at its own
+ * random moment so the fleet doesn't download at once. A heartbeat reply with
+ * "firmware_check": true, or the console, asks for a check now.
+ *
+ * Which: only a NEWER version than the one running, never the same or older,
+ * and never a build this board already had to give up on. The image must be
+ * signed with the same key as the running firmware: esp_ota_end checks the
+ * signature (CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT), so a host serving
+ * anything else can't get it installed.
+ *
+ * How: uploads stop and their connection closes for the few seconds of the
+ * download (it needs the memory); BLE capture pauses. The new firmware starts
+ * on trial and is kept at its first successful heartbeat. If none succeeds
+ * within 10 minutes it goes back to the previous firmware and remembers this
+ * build as bad, so it isn't fetched again.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "esp_crt_bundle.h"
+#include "esp_http_client.h"
+#include "esp_image_format.h"
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "esp_random.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "nvs.h"
+#include "psa/crypto.h"
+
+#include "node.h"
+
+#define FIRST_CHECK_US   (3LL * 60 * 1000000)       /* plus up to 2 minutes of jitter */
+#define CHECK_EVERY_US   (6LL * 3600 * 1000000)     /* plus up to 30 minutes of jitter */
+#define RETRY_FAIL_US    (30LL * 60 * 1000000)      /* after a download that failed */
+#define TRIAL_US         (10LL * 60 * 1000000)
+#define CHUNK            4096
+
+static const char *FW_HOSTS[2] = { FW_PRIMARY, FW_FALLBACK };
+
+static int64_t s_next_check;
+static int64_t s_trial_until;          /* 0 unless the running firmware is on trial */
+static char    s_test_base[96];        /* console: a bench host for this boot only */
+static char    s_state[96] = "not checked yet";
+
+typedef struct {
+    char version[24], build[12], path[64], sha256[65], key_digest[65];
+    long size;
+    int enabled;
+} release_t;
+
+/* ---- Small helpers ------------------------------------------------------- */
+
+static long json_long(const char *json, const char *key)
+{
+    char pat[40];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p || !(p = strchr(p + strlen(pat), ':'))) return -1;
+    return strtol(p + 1, NULL, 10);
+}
+
+/* "c5node-1.2.3" -> 1002003; -1 if it isn't one. */
+static long version_num(const char *v)
+{
+    unsigned a, b, c;
+    if (sscanf(v, "c5node-%u.%u.%u", &a, &b, &c) != 3 || a > 999 || b > 999 || c > 999) return -1;
+    return a * 1000000L + b * 1000L + c;
+}
+
+static void set_state(const char *fmt, const char *arg)
+{
+    snprintf(s_state, sizeof s_state, fmt, arg);
+}
+
+static void nvs_str(const char *key, char *out, size_t n)
+{
+    out[0] = 0;
+    nvs_handle_t h;
+    if (nvs_open("da", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_str(h, key, out, &n) != ESP_OK) out[0] = 0;
+        nvs_close(h);
+    }
+}
+
+static void nvs_put(const char *key, const char *val)
+{
+    nvs_handle_t h;
+    if (nvs_open("da", NVS_READWRITE, &h) != ESP_OK) return;
+    if (val) nvs_set_str(h, key, val);
+    else nvs_erase_key(h, key);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+/* The fingerprint of the key that signed the running firmware: SHA-256 of the
+ * key fields of the first signature block, after the image at a 4 KB boundary.
+ * The same number the install page and ota.json carry. */
+static bool running_key_digest(char out[65])
+{
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    esp_partition_pos_t pos = { .offset = run->address, .size = run->size };
+    esp_image_metadata_t md;
+    if (esp_image_get_metadata(&pos, &md) != ESP_OK) return false;
+    uint32_t sig = (md.image_len + 4095) & ~4095u;
+    static uint8_t blk[1216];
+    if (sig + 4096 > run->size || esp_partition_read(run, sig, blk, sizeof blk) != ESP_OK || blk[0] != 0xE7)
+        return false;
+    uint8_t d[32];
+    size_t dl;
+    if (psa_crypto_init() != PSA_SUCCESS ||
+        psa_hash_compute(PSA_ALG_SHA_256, blk + 36, 776, d, sizeof d, &dl) != PSA_SUCCESS)
+        return false;
+    for (int i = 0; i < 32; i++) sprintf(out + 2 * i, "%02x", d[i]);
+    return true;
+}
+
+/* ---- Fetching ------------------------------------------------------------ */
+
+/* GET a small file into buf. Returns the HTTP status, or -1 with no answer. */
+static int get_small(const char *url, char *buf, size_t n)
+{
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = 10000,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .user_agent = "DroneAware-C5/" FW_VERSION,
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) return -1;
+    int st = -1;
+    buf[0] = 0;
+    if (esp_http_client_open(c, 0) == ESP_OK && esp_http_client_fetch_headers(c) >= 0) {
+        st = esp_http_client_get_status_code(c);
+        int got = 0, r;
+        while (got < (int)n - 1 && (r = esp_http_client_read(c, buf + got, n - 1 - got)) > 0) got += r;
+        buf[got] = 0;
+    }
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    return st;
+}
+
+static bool read_release(const char *base, release_t *r)
+{
+    char url[160], buf[768];
+    snprintf(url, sizeof url, "%s/ota.json", base);
+    int st = get_small(url, buf, sizeof buf);
+    if (st != 200) {
+        ESP_LOGW(TAG, "update check: %s answered %d", url, st);
+        return false;
+    }
+    memset(r, 0, sizeof *r);
+    r->size = json_long(buf, "size");
+    r->enabled = json_get_bool(buf, "enabled");
+    return json_get_str(buf, "version", r->version, sizeof r->version) &&
+           json_get_str(buf, "build", r->build, sizeof r->build) &&
+           json_get_str(buf, "path", r->path, sizeof r->path) &&
+           json_get_str(buf, "sha256", r->sha256, sizeof r->sha256) &&
+           json_get_str(buf, "key_digest", r->key_digest, sizeof r->key_digest) &&
+           r->size > 0 && !strchr(r->path, '?') && !strstr(r->path, "..");
+}
+
+/* Stream the image into the spare slot, hashing as it goes. On success the
+ * slot is checked (including the signature) and set to boot next. */
+static const char *download(const char *base, const release_t *r)
+{
+    const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
+    if (!slot) return "no spare firmware slot";
+    if (r->size > (long)slot->size) return "the new firmware is too big for this board";
+
+    char url[192];
+    snprintf(url, sizeof url, "%s/%s", base, r->path);
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = 15000,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .user_agent = "DroneAware-C5/" FW_VERSION,
+        .buffer_size = 2048,
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    uint8_t *buf = malloc(CHUNK);
+    psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
+    esp_ota_handle_t oh = 0;
+    bool begun = false;
+    const char *fail = NULL;
+    long got = 0;
+
+    if (!c || !buf) { fail = "out of memory"; goto out; }
+    if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&hash, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        fail = "couldn't start the checksum";
+        goto out;
+    }
+    if (esp_http_client_open(c, 0) != ESP_OK || esp_http_client_fetch_headers(c) < 0) {
+        fail = "couldn't reach the firmware host";
+        goto out;
+    }
+    if (esp_http_client_get_status_code(c) != 200) { fail = "the firmware file isn't there"; goto out; }
+    if (esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &oh) != ESP_OK) { fail = "couldn't prepare the spare slot"; goto out; }
+    begun = true;
+    int64_t t0 = esp_timer_get_time();
+    while (got < r->size) {
+        int n = esp_http_client_read(c, (char *)buf, CHUNK);
+        if (n <= 0) { fail = "the download stopped"; goto out; }
+        if (got + n > r->size) { fail = "the file is bigger than ota.json says"; goto out; }
+        psa_hash_update(&hash, buf, n);
+        if (esp_ota_write(oh, buf, n) != ESP_OK) { fail = "couldn't write the spare slot"; goto out; }
+        got += n;
+    }
+    uint8_t d[32];
+    size_t dl;
+    char hex[65];
+    if (psa_hash_finish(&hash, d, sizeof d, &dl) != PSA_SUCCESS) { fail = "couldn't finish the checksum"; goto out; }
+    for (int i = 0; i < 32; i++) sprintf(hex + 2 * i, "%02x", d[i]);
+    if (strcmp(hex, r->sha256)) { fail = "the download doesn't match its checksum"; goto out; }
+    begun = false;                                   /* esp_ota_end frees the handle either way */
+    esp_err_t e = esp_ota_end(oh);
+    if (e == ESP_ERR_OTA_VALIDATE_FAILED) { fail = "the firmware's signature or image check failed"; goto out; }
+    if (e != ESP_OK) { fail = "couldn't finish writing the firmware"; goto out; }
+    if (esp_ota_set_boot_partition(slot) != ESP_OK) { fail = "couldn't switch to the new slot"; goto out; }
+    ESP_LOGI(TAG, "update: %ld bytes in %.1f s into %s, checked", got, (esp_timer_get_time() - t0) / 1e6, slot->label);
+out:
+    if (begun) esp_ota_abort(oh);
+    psa_hash_abort(&hash);
+    free(buf);
+    if (c) {
+        esp_http_client_close(c);
+        esp_http_client_cleanup(c);
+    }
+    return fail;
+}
+
+/* ---- Public -------------------------------------------------------------- */
+
+void fwupdate_init(void)
+{
+    s_next_check = esp_timer_get_time() + FIRST_CHECK_US + esp_random() % (2 * 60 * 1000000);
+    /* An update was installed and this isn't it: the new firmware never got
+     * as far as keeping itself (it crashed, and the bootloader brought this
+     * one back). Don't fetch that build again. */
+    char tried[12];
+    nvs_str("otatry", tried, sizeof tried);
+    if (tried[0] && strcmp(tried, fw_build())) {
+        ESP_LOGE(TAG, "update to build %s didn't start; staying on %s and not trying it again", tried, FW_VERSION);
+        nvs_put("otabad", tried);
+        nvs_put("otatry", NULL);
+        set_state("rolled back from build %s", tried);
+    }
+    esp_ota_img_states_t st;
+    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK &&
+        st == ESP_OTA_IMG_PENDING_VERIFY) {
+        s_trial_until = esp_timer_get_time() + TRIAL_US;
+        set_state("on trial: %s", FW_VERSION);
+        ESP_LOGW(TAG, "%s is on trial: kept at the first heartbeat the server answers, otherwise the "
+                 "previous firmware comes back in 10 minutes", FW_VERSION);
+    }
+}
+
+bool fwupdate_on_trial(void) { return s_trial_until != 0; }
+
+void fwupdate_server_ok(void)
+{
+    if (!s_trial_until) return;
+    s_trial_until = 0;
+    esp_ota_mark_app_valid_cancel_rollback();
+    nvs_put("otatry", NULL);
+    set_state("updated to %s", FW_VERSION);
+    ESP_LOGI(TAG, "the server answered: keeping %s", FW_VERSION);
+}
+
+void fwupdate_tick(void)
+{
+    if (!s_trial_until || esp_timer_get_time() < s_trial_until) return;
+    /* Remember the build that failed, so the old firmware doesn't fetch it again. */
+    nvs_put("otabad", fw_build());
+    ESP_LOGE(TAG, "%s never reached the server; going back to the previous firmware", FW_VERSION);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+}
+
+void fwupdate_check_soon(void) { s_next_check = 0; }
+
+bool fwupdate_due(void) { return !s_trial_until && esp_timer_get_time() >= s_next_check; }
+
+void fwupdate_set_test_host(const char *base)
+{
+    strlcpy(s_test_base, base, sizeof s_test_base);
+    size_t l = strlen(s_test_base);
+    if (l && s_test_base[l - 1] == '/') s_test_base[l - 1] = 0;
+    s_next_check = 0;
+}
+
+const char *fwupdate_state(void) { return s_state; }
+
+/* Called by the uplink when connected and fwupdate_due(). Returns only when
+ * there is nothing to install or the install failed; success restarts. */
+void fwupdate_run(void)
+{
+    s_next_check = esp_timer_get_time() + CHECK_EVERY_US + esp_random() % (30 * 60 * 1000000LL);
+
+    char mine[65], bad[12];
+    if (!running_key_digest(mine)) {
+        set_state("%s", "off: this firmware isn't signed");
+        return;
+    }
+    nvs_str("otabad", bad, sizeof bad);
+
+    /* Free the upload connection's memory for this; the next upload reconnects. */
+    api_close();
+    release_t r;
+    const char *base = NULL;
+    int nhosts = s_test_base[0] ? 1 : 2;
+    for (int i = 0; i < nhosts && !base; i++) {
+        const char *b = s_test_base[0] ? s_test_base : FW_HOSTS[i];
+        if (read_release(b, &r)) base = b;
+    }
+    if (!base) {
+        set_state("%s", "check failed: no firmware host answered");
+        return;
+    }
+    long have = version_num(FW_VERSION), offered = version_num(r.version);
+    if (r.enabled == 0) { set_state("up to date (%s is not offered to boards)", r.version); return; }
+    if (offered <= have) { set_state("up to date (%s offered)", r.version); return; }
+    if (!strcmp(r.build, bad)) { set_state("skipping %s: it failed on this board", r.version); return; }
+    if (strcmp(r.key_digest, mine)) {
+        set_state("skipping %s: signed with a different key", r.version);
+        ESP_LOGW(TAG, "update: %s is signed with key %.16s..., this firmware with %.16s...; not installing",
+                 r.version, r.key_digest, mine);
+        return;
+    }
+
+    ESP_LOGI(TAG, "update: %s (build %s) offered, this board runs %s; downloading from %s",
+             r.version, r.build, FW_VERSION, base);
+    set_state("installing %s", r.version);
+    capture_pause();
+    nvs_put("otatry", r.build);
+    const char *fail = download(base, &r);
+    if (!fail) {
+        ESP_LOGI(TAG, "update: restarting into %s", r.version);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        esp_restart();
+    }
+    nvs_put("otatry", NULL);
+    capture_run();
+    char why[96];
+    snprintf(why, sizeof why, "%.20s failed: %s", r.version, fail);
+    set_state("%s", why);
+    ESP_LOGE(TAG, "update: %s", why);
+    s_next_check = esp_timer_get_time() + RETRY_FAIL_US;
+}

@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.c" "api.c" "setup.c" "capture.c" "uplink.c" "link.c" "led.c" "board.c"
+idf_component_register(SRCS "main.c" "api.c" "setup.c" "capture.c" "uplink.c" "link.c" "led.c" "board.c" "fwupdate.c"
                        INCLUDE_DIRS "."
                        EMBED_TXTFILES "portal.html" "agreement.txt"
                        REQUIRES esp-tls esp_wifi esp_event esp_netif nvs_flash esp_timer

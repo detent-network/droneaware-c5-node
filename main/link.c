@@ -652,6 +652,8 @@ out:
     vTaskDelete(NULL);
 }
 
+bool link_ota_busy(void) { return s_ota_busy; }
+
 void link_ota_start(void)
 {
     if (s_link.role != LINK_A) {
@@ -695,6 +697,7 @@ static void auto_update(int64_t now)
         return;
     }
     if (!strcmp(s_partner.build, fw_build())) return;
+    if (fwupdate_on_trial()) return;          /* pass it on only once this board keeps it */
     if (s_partner_refused) {
         static bool told_refused;
         if (!told_refused) ESP_LOGW(TAG, "partner refused this firmware's signature; it trusts a different "

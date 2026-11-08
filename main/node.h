@@ -19,6 +19,9 @@
  * while the server stayed healthy. */
 #define API_PRIMARY  "https://api.droneaware.io/api"
 #define API_FALLBACK "https://detent.network/api"
+/* Where board A looks for firmware updates: the install page's folder. */
+#define FW_PRIMARY   "https://droneaware.io/c5-beta/firmware"
+#define FW_FALLBACK  "https://detent.network/c5-beta/firmware"
 
 /* Identity, filled in at boot. node_id is derived from the MAC so it is
  * unique without asking the user; they rename the node in My Nodes. */
@@ -158,8 +161,21 @@ bool link_partner_alive(void);
 void link_print_status(void);
 void link_send_led(bool on);                /* board A: tell the partner */
 void link_ota_start(void);                  /* board A: copy this firmware to the partner */
+bool link_ota_busy(void);
 const char *fw_slot(void);                  /* "ota_0" / "ota_1" */
 const char *fw_build(void);                 /* 8 hex digits identifying the build */
+
+/* ---- Internet updates (fwupdate.c) ------------------------------------------ */
+
+void fwupdate_init(void);                  /* at start: is this firmware on trial? */
+bool fwupdate_due(void);
+void fwupdate_run(void);                   /* connected: check, and install if newer (restarts) */
+void fwupdate_tick(void);                  /* goes back to the old firmware when a trial runs out */
+void fwupdate_server_ok(void);             /* a heartbeat was answered: keep trial firmware */
+bool fwupdate_on_trial(void);
+void fwupdate_check_soon(void);
+void fwupdate_set_test_host(const char *base);   /* console, bench only */
+const char *fwupdate_state(void);
 
 /* ---- Board model (board.c) -------------------------------------------------- */
 

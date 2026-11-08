@@ -544,7 +544,8 @@ static void send_heartbeats(void)
              "\"platform\":\"esp32c5\",\"board_mac\":\"%s\",\"free_heap\":%lu,"
              "\"uplink_rssi\":%d,\"uplink_channel\":%d,\"capture_events\":%lu,"
              "\"capture_dropped\":%lu,\"upload_sent\":%lu,\"upload_target\":\"%s\",\"offair_pct\":%d,"
-             "\"buffered\":%d,\"dropped_total\":%lu,\"sent_total\":%lu,\"led_enabled\":%s",
+             "\"buffered\":%d,\"dropped_total\":%lu,\"sent_total\":%lu,\"led_enabled\":%s,"
+             "\"fw_update\":\"%s\"",
              g_node_id, (long long)(now / 1000000), FW_VERSION, temp, esp_get_idf_version(), model,
              g_mac, (unsigned long)esp_get_free_heap_size(), have_ap ? ap.rssi : 0,
              have_ap ? ap.primary : 0, (unsigned long)cs.events, (unsigned long)cs.dropped,
@@ -552,7 +553,7 @@ static void send_heartbeats(void)
              /* The Pi's own counters, which the server stores and shows in admin. */
              capture_queued() + s_batch_n,
              (unsigned long)(cs.dropped + s_rejected + s_discarded), (unsigned long)s_sent,
-             led_enabled() ? "true" : "false");
+             led_enabled() ? "true" : "false", fwupdate_state());
 
     /* One heartbeat for the whole board. The Pi sends one per feeder because
      * BLE, 2.4 and 5 GHz are separate programs there; here one radio does all
@@ -575,7 +576,11 @@ static void send_heartbeats(void)
     int st = api_post("/node/heartbeat", body, s_cfg.cred, resp, sizeof resp, false);
     s_last_hb_status = st;
     led_note_server(st > 0);
-    if (st >= 200 && st < 300) apply_server_led(resp);
+    if (st >= 200 && st < 300) {
+        apply_server_led(resp);
+        fwupdate_server_ok();                 /* new firmware on trial: it works, keep it */
+        if (json_get_bool(resp, "firmware_check") == 1) fwupdate_check_soon();
+    }
     if (st < 200 || st >= 300) ESP_LOGW(TAG, "heartbeat -> %d %.120s", st, resp);
     else ESP_LOGI(TAG, "heartbeat -> %d in %lld ms", st, (esp_timer_get_time() - t0) / 1000);
     s_last_hb_us = esp_timer_get_time();
@@ -639,6 +644,7 @@ static void uplink_task(void *arg)
                 s_force_hb = false;
                 send_heartbeats();
             }
+            if (fwupdate_due()) fwupdate_run();      /* restarts if it installs one */
         } else {
             s_connect_fails++;
             s_fail_streak++;
@@ -646,6 +652,7 @@ static void uplink_task(void *arg)
         s_last_phase_us = esp_timer_get_time() - off0;
         s_offair_us += s_last_phase_us;
         s_phases++;
+        fwupdate_tick();
         ESP_LOGI(TAG, "upload phase %.1f s: sent %lu total, ring %d%%, ingest %d%s",
                  s_last_phase_us / 1e6, (unsigned long)s_sent, capture_fill_pct(), s_last_ingest_status,
                  s_fail_streak ? ", backing off" : "");
@@ -709,6 +716,10 @@ static void uplink_linked_task(void *arg)
             s_force_hb = false;
             send_heartbeats();
         }
+        fwupdate_tick();
+        /* Not while board B is being updated: both need the memory, and B's
+         * update would be cut off by this board restarting. */
+        if (fwupdate_due() && !link_ota_busy()) fwupdate_run();   /* restarts if it installs one */
     }
 }
 
@@ -787,6 +798,7 @@ void uplink_print_status(void)
            s_last_hb_us ? (long long)((now - s_last_hb_us) / 1000000) : -1LL);
     printf("uplink   band %s, %lu drops during uploads\n", BAND_NAME[s_uplink_band],
            (unsigned long)s_phase_drops);
+    printf("update   %s\n", fwupdate_state());
     printf("boot_id  %s, heap free %lu, internal %lu, largest block %lu, lowest ever %lu\n", s_boot_id,
            (unsigned long)esp_get_free_heap_size(),
            (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
@@ -835,6 +847,7 @@ void uplink_start(const node_cfg_t *cfg, const link_cfg_t *link)
     if (s_link.role == LINK_A) capture_set_mode(CAPTURE_BLE_ONLY);
     capture_init();
     if (s_link.role == LINK_A) link_a_start(&s_link);
+    fwupdate_init();
     ESP_LOGI(TAG, "boot_id %s, ingest %s, uplink band %s", s_boot_id,
              s_ingest[0] ? s_ingest : "OFF", BAND_NAME[s_uplink_band]);
     xTaskCreate(s_link.role == LINK_A ? uplink_linked_task : uplink_task, "uplink", 8192, NULL, 5, NULL);
