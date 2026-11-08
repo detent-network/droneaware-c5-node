@@ -76,7 +76,7 @@ static const char *OTA_CODE[] = {
     "ok", "out of step", "the image is too big for the partner's slot",
     "the partner couldn't start the update", "the partner couldn't write its flash",
     "the partner had no update in progress", "the partner's copy was incomplete",
-    "the image failed the partner's check", "the partner's copy doesn't match this board's",
+    "the partner refused the image (its signature or check failed)", "the partner's copy doesn't match this board's",
     "the partner couldn't switch to the new slot",
 };
 
@@ -324,7 +324,9 @@ static void ota_rx(uint8_t type, const uint8_t *p, uint16_t len)
         uint8_t sha[32];
         if (esp_ota_end(s_oh) != ESP_OK) {
             ota_ack(FR_OTA_END, OTA_ERR_VERIFY);
-            ota_stop("the image failed its check");
+            /* From 0.9.3 this includes the signature: the image must be signed
+             * with the same key as the firmware running here. */
+            ota_stop("the image failed its check: unsigned, signed with a key this board doesn't trust, or damaged");
         } else if (esp_partition_get_sha256(s_opart, sha) != ESP_OK || memcmp(sha, s_osha, sizeof sha)) {
             ota_ack(FR_OTA_END, OTA_ERR_MISMATCH);
             ota_stop("the copy doesn't match board A's");
@@ -548,6 +550,23 @@ static bool ota_wait(uint8_t stage, ota_ack_t *a, int ms)
     }
 }
 
+/* From 0.9.3 releases are signed: after the image, padded to a 4 KB boundary,
+ * comes a 4 KB signature sector. esp_image_get_metadata's length stops before
+ * it, and the partner checks the signature, so send it too when it's there. */
+static uint32_t image_len_with_sig(const esp_partition_t *p, uint32_t len)
+{
+    uint32_t sig = (len + 4095) & ~4095u;
+    uint8_t magic = 0;
+    if (sig + 4096 <= p->size && esp_partition_read(p, sig, &magic, 1) == ESP_OK && magic == 0xE7)
+        return sig + 4096;
+    return len;
+}
+
+/* Set when the partner refuses this firmware's signature. Trying again can't
+ * help (it trusts another key) and each try stops its Wi-Fi capture, so
+ * auto_update leaves it alone until this board restarts. */
+static bool s_partner_refused;
+
 static void ota_task(void *arg)
 {
     const esp_partition_t *run = esp_ota_get_running_partition();
@@ -566,7 +585,7 @@ static void ota_task(void *arg)
         fail = "couldn't read this board's own firmware";
         goto out;
     }
-    b.size = md.image_len;
+    b.size = image_len_with_sig(run, md.image_len);
     strlcpy(b.fw, FW_VERSION, sizeof b.fw);
     s_ota_total = b.size;
     s_ota_done = 0;
@@ -615,6 +634,7 @@ static void ota_task(void *arg)
     }
     send_frame(FR_OTA_END, NULL, 0);
     if (!ota_wait(FR_OTA_END, &a, 30000)) { fail = "the partner didn't confirm the finished image"; goto out; }
+    if (a.code == OTA_ERR_VERIFY) s_partner_refused = true;
     if (a.code != OTA_OK) { fail = a.code < sizeof OTA_CODE / sizeof *OTA_CODE ? OTA_CODE[a.code] : "?"; goto out; }
     started = false;                          /* nothing left open on B */
 out:
@@ -675,6 +695,13 @@ static void auto_update(int64_t now)
         return;
     }
     if (!strcmp(s_partner.build, fw_build())) return;
+    if (s_partner_refused) {
+        static bool told_refused;
+        if (!told_refused) ESP_LOGW(TAG, "partner refused this firmware's signature; it trusts a different "
+                                    "signing key. Install board B once by USB from the install page");
+        told_refused = true;
+        return;
+    }
     ESP_LOGI(TAG, "partner runs %.24s build %s, this board %s build %s: updating it to match",
              s_partner.fw, s_partner.build, FW_VERSION, fw_build());
     next_try = now + AUTO_RETRY_US;
