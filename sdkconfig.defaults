@@ -1,0 +1,50 @@
+# DroneAware ESP32-C5 node. Board-specific console settings live in
+# sdkconfig.defaults.usb (native USB boards); this file is common to all.
+CONFIG_IDF_TARGET="esp32c5"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# Two 1.875 MB app slots for over-the-air updates (partitions.csv).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# Our own tag is raised back to INFO at runtime; everything else stays quiet.
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# Phones send long headers to captive portals; the 512-byte default rejects them.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# TLS is validated against the CA bundle, never a pinned certificate.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+# The API's edge certificate can change CA family at each renewal, and the
+# two hosts already use different ones: keep the FULL bundle, and verify
+# cross-signed chains (api.droneaware.io's GTS R4 is cross-signed).
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
+# Resume the TLS session after each scan instead of a full handshake (~2 s).
+CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS=y
+
+# BLE Remote ID: legacy and extended advertising on both PHYs (BT5 long range).
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=y
+CONFIG_BT_NIMBLE_EXT_ADV=y
+CONFIG_BT_NIMBLE_EXT_SCAN=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# Wi-Fi + BLE + HTTPS + the setup web server outgrow the 1.5 MB app slot at
+# the default -O2; nothing here is CPU-bound enough to need it.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# First retransmission after 1.0 s instead of 1.5 s (then doubling). On a
+# lossy 2.4 GHz uplink each lost packet cost 3-6 s of time off the air.
+CONFIG_LWIP_TCP_RTO_TIME=1000
+
+# TLS buffers only while in use: board A runs out of RAM mid-upload without this.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+
+# Updates: new firmware runs on trial and the bootloader goes back if it is never confirmed.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

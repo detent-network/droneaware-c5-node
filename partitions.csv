@@ -1,0 +1,11 @@
+# DroneAware c5node: two app slots so the firmware can update itself over the air.
+# nvs keeps the offset and size of ESP-IDF's default single-app table, so a board
+# moved to this layout keeps its Wi-Fi settings and node credential.
+# Name,     Type, SubType, Offset,   Size
+nvs,        data, nvs,     0x9000,   0x6000
+otadata,    data, ota,     0xF000,   0x2000
+phy_init,   data, phy,     0x11000,  0x1000
+# Written by the browser installer: the board's role, applied once at boot, then erased.
+role,       0x40, 0x00,    0x12000,  0x1000
+ota_0,      app,  ota_0,   0x20000,  0x1E0000
+ota_1,      app,  ota_1,   0x200000, 0x1E0000

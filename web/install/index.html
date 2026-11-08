@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>DroneAware C5 Installer</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5b6470; --line: #dde1e6;
+  --accent: #1f6feb; --accent-text: #ffffff; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+  --soft: #eef3fb; --code: #f0f2f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --card: #171b21; --text: #e6e9ed; --muted: #9aa4af; --line: #2b323b;
+    --accent: #4c8dff; --accent-text: #0b0d10; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+    --soft: #1b2533; --code: #202630;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --card: #171b21; --text: #e6e9ed; --muted: #9aa4af; --line: #2b323b;
+  --accent: #4c8dff; --accent-text: #0b0d10; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+  --soft: #1b2533; --code: #202630;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 4px; }
+h2 { font-size: 1.15rem; margin: 0 0 12px; }
+h3 { font-size: 1rem; margin: 18px 0 6px; }
+p { margin: 0 0 12px; }
+.sub { color: var(--muted); margin-bottom: 20px; }
+.badge { display: inline-block; font-size: .85rem; padding: 2px 10px; border-radius: 999px;
+  background: var(--soft); color: var(--text); border: 1px solid var(--line); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin: 16px 0; }
+.notice { border-left: 4px solid var(--warn); }
+.error { border-left: 4px solid var(--bad); }
+.done { border-left: 4px solid var(--ok); }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin: 4px 0; }
+code, kbd { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code);
+  padding: 1px 6px; border-radius: 6px; }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+@media (max-width: 560px) { .roles { grid-template-columns: 1fr; } }
+.role { display: block; border: 2px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer; }
+.role:has(input:checked) { border-color: var(--accent); background: var(--soft); }
+.role input { margin-right: 8px; }
+.role strong { font-size: 1.05rem; }
+.role span { display: block; color: var(--muted); font-size: .92rem; margin-top: 4px; }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 20px; cursor: pointer;
+  background: var(--accent); color: var(--accent-text); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+details { margin-top: 14px; }
+summary { cursor: pointer; color: var(--muted); }
+.steps { list-style: none; padding: 0; margin: 0 0 12px; }
+.steps li { padding-left: 28px; position: relative; color: var(--muted); }
+.steps li::before { content: "○"; position: absolute; left: 4px; }
+.steps li.now { color: var(--text); font-weight: 600; }
+.steps li.now::before { content: "●"; color: var(--accent); }
+.steps li.ok { color: var(--text); }
+.steps li.ok::before { content: "✓"; color: var(--ok); }
+.steps li.bad { color: var(--bad); }
+.steps li.bad::before { content: "✕"; color: var(--bad); }
+progress { width: 100%; height: 12px; accent-color: var(--accent); }
+pre { background: var(--code); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; }
+.wirepick { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 4px 0 8px; }
+.wirepick select { font: inherit; margin-left: 6px; padding: 4px 6px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); max-width: 100%; }
+.wires td:first-child { white-space: nowrap; }
+.wires td:nth-child(3) { color: var(--muted); text-align: center; width: 2.5em; }
+.wires td:nth-child(2) code, .wires td:nth-child(4) code { font-size: 1.05em; }
+.note { color: var(--muted); font-size: .95rem; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; font-size: .9rem; }
+.hidden { display: none; }
+.tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin: 0 0 4px; }
+.tabs button { background: transparent; color: var(--muted); border-radius: 10px 10px 0 0; padding: 10px 18px;
+  border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; }
+.tabs button[aria-selected="true"] { color: var(--text); background: var(--card); border-color: var(--line); }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+ol.enroll > li { margin: 10px 0; }
+.infoi { display: inline-block; width: 1.25em; height: 1.25em; line-height: 1.15em; text-align: center;
+  border: 1.5px solid var(--accent); color: var(--accent); border-radius: 50%; font: italic 600 .85em Georgia, serif; }
+a { color: var(--accent); }
+.tip { background: var(--soft); border-radius: 8px; padding: 8px 12px; margin: 6px 0 0; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0 0 12px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Install the DroneAware ESP32-C5 node</h1>
+  <p class="sub">Beta firmware for testers. <span class="badge" id="ver">Loading firmware details…</span></p>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tabInstall" aria-controls="install" aria-selected="true">1. Install</button>
+    <button role="tab" id="tabEnroll" aria-controls="enroll" aria-selected="false">2. Enroll</button>
+  </nav>
+
+  <section id="install" role="tabpanel" aria-labelledby="tabInstall">
+
+  <div class="card error hidden" id="nobrowser">
+    <h2>This browser can't install firmware</h2>
+    <p>Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on a Windows, Mac, Linux or ChromeOS computer. Safari, Firefox and phones can't talk to the board over USB.</p>
+  </div>
+
+  <div class="card">
+    <h2>Before you start</h2>
+    <ul>
+      <li><strong>Two supported ESP32-C5 boards</strong>: the ESP32-C5-KITC-A (ESP32-C5-WROOM-1U module) or the Seeed Studio XIAO ESP32-C5, in any mix. Other ESP32-C5 boards haven't been tested and may not work.</li>
+      <li><strong>A XIAO with header pins.</strong> Buy the version with pre-soldered headers, since the boards are wired together. A bare XIAO needs at least <code>D4</code>, <code>D5</code>, <code>VBUS</code> (the XIAO's 5V pin) and <code>GND</code> soldered.</li>
+      <li><strong>An antenna on each board</strong>, screwed or clipped onto the small round connector. Use dual-band (2.4 and 5 GHz) antennas.</li>
+      <li><strong>A USB-C data cable.</strong> Some cables only charge; if the board never shows up, try another cable.</li>
+      <li><strong>Your DroneAware token</strong>, for board A's setup afterward.</li>
+    </ul>
+    <p>Install one board at a time, <strong>with nothing else wired to it</strong>. Plugging a board into USB while its 5V wire goes to the other board can damage the boards.</p>
+  </div>
+
+  <div class="card" id="installer">
+    <p><strong>A new pair: install both boards here once</strong>, in either order. Board B can't work with board A until it has been installed once. After that, to update, you only reinstall board A: it updates board B itself.</p>
+    <h2>1. Which board is it?</h2>
+    <div class="roles" id="boards"><p>Loading the board list…</p></div>
+
+    <h2>2. Which job does it do?</h2>
+    <div class="roles">
+      <label class="role"><input type="radio" name="role" value="a" checked><strong>Board A</strong>
+        <span>Joins your Wi-Fi, listens for Bluetooth Remote ID and sends everything to DroneAware.</span></label>
+      <label class="role"><input type="radio" name="role" value="b"><strong>Board B</strong>
+        <span>Scans the Wi-Fi channels for drones and passes what it hears to board A. It never joins a network.</span></label>
+    </div>
+
+    <h2>3. Plug it in and install</h2>
+    <p>Plug the board into this computer by USB-C. If a board has two USB-C ports, use the one connected to the ESP32-C5 itself; if the board doesn't appear in the list, try the other one.</p>
+    <p><button id="go">Install board A</button></p>
+    <details>
+      <summary>Advanced: start completely fresh</summary>
+      <p style="margin-top:10px"><label><input type="checkbox" id="erase"> Erase the whole board first</label></p>
+      <p>This removes the board's Wi-Fi settings and its DroneAware enrollment. Board A would then need a <strong>new token</strong>, because a token works only once. You don't need this for a new board or an update.</p>
+    </details>
+  </div>
+
+  <div class="card hidden" id="progress">
+    <h2 id="ptitle">Installing</h2>
+    <ul class="steps" id="steps">
+      <li data-s="connect">Connect to the board</li>
+      <li data-s="check">Check the board</li>
+      <li data-s="write">Write the firmware and the board's role</li>
+      <li data-s="verify">Check what was written</li>
+    </ul>
+    <progress id="bar" max="1000" value="0"></progress>
+    <p id="pnote" style="margin-top:8px;color:var(--muted)"></p>
+    <details>
+      <summary>Show details</summary>
+      <pre id="log"></pre>
+    </details>
+  </div>
+
+  <div class="card error hidden" id="failed">
+    <h2>The install didn't finish</h2>
+    <p id="failmsg"></p>
+    <p>The board is safe to try again. If it keeps failing:</p>
+    <ol>
+      <li>Unplug the board and plug it back in.</li>
+      <li>Hold the <kbd>BOOT</kbd> button, tap <kbd>RST</kbd>, then let go of <kbd>BOOT</kbd>. The board is now waiting to be installed.</li>
+      <li>Reload this page and install again.</li>
+    </ol>
+    <p><button class="secondary" id="again1">Start over</button></p>
+  </div>
+
+  <div class="card done hidden" id="finishedA">
+    <h2>Board A is installed</h2>
+    <dl class="kv" id="infoA"></dl>
+    <p><strong>Unplug board A now.</strong> It starts the new firmware, and takes on its role, the next time it gets power. From now on you can power it from any USB charger.</p>
+    <h3>A new board</h3>
+    <p>Install board B too if this is a new pair, then wire the two together and enroll the node.</p>
+    <p><button data-goto="enroll">Next: enroll the node</button></p>
+    <h3>A board you had already set up</h3>
+    <p>Nothing to do: it keeps its Wi-Fi and enrollment, and reconnects on its own once it has power.</p>
+    <p><strong>New pair?</strong> Install board B here once too, if you haven't yet: choose Board B above. After this first time, you only ever reinstall board A to update; board B catches up by itself within about two minutes.</p>
+    <p><button class="secondary" id="again2">Install another board</button></p>
+  </div>
+
+  <div class="card done hidden" id="finishedB">
+    <h2>Board B is installed</h2>
+    <dl class="kv" id="infoB"></dl>
+    <p><strong>Unplug board B now</strong> and wire it to board A as shown below. It doesn't need setting up: it takes on its role the first time it gets power, and gets its power and its instructions from board A.</p>
+    <p>From now on board A keeps board B up to date, so you never need to reinstall board B by USB.</p>
+    <p><button data-goto="enroll">Next: enroll the node</button></p>
+    <p><button class="secondary" id="again3">Install another board</button></p>
+  </div>
+
+  </section>
+
+  <section id="enroll" role="tabpanel" aria-labelledby="tabEnroll" class="hidden">
+  <div class="card">
+    <h2>Enroll your node</h2>
+    <p>Once both boards are installed, connect the node to your Wi-Fi and your DroneAware account. You do this once; after that it reconnects by itself whenever it has power.</p>
+    <ol class="enroll">
+      <li><strong>Unplug both boards</strong> from USB.</li>
+      <li><strong>Wire the two boards together</strong> using the <a href="#wiring">wiring table below</a>. Check each row, and push every wire fully onto its pin.</li>
+      <li><strong>Plug board A into power</strong>: a USB charger or this computer. Plug nothing into board B; it gets its power from board A.
+        <br>Within a few seconds board A's light blinks slowly, about once a second (blue on a KITC-A). That means its setup network is open.</li>
+      <li><strong>Copy a token from DroneAware.</strong> Open <strong>My Nodes</strong>, choose <strong>Add Node</strong>, and copy the token. A token works only once and expires after 15 minutes, so get it now rather than earlier.</li>
+      <li><strong>Join the setup network on your phone.</strong> In your phone's Wi-Fi settings, join the network named <strong>DroneAware-Setup-</strong> followed by four characters. It has no password. The setup page should open by itself.
+        <p class="tip"><strong>iPhone:</strong> if the setup page doesn't appear, tap the <span class="infoi" aria-label="info">i</span> button next to the DroneAware-Setup network, then tap the back arrow. The setup page pops up.</p>
+        <p class="tip"><strong>Any phone:</strong> if it still doesn't appear, open a browser and go to any web address.</p></li>
+      <li><strong>Fill in the setup page.</strong> Choose your Wi-Fi network and type its password, choose what kind of network it is (Home, Mobile hotspot or Work), paste the token, and accept the agreement.</li>
+      <li><strong>You're done.</strong> Your phone goes back to its usual Wi-Fi, and the node appears in <strong>My Nodes</strong> within a minute. Rename it and set its location there.
+        <br>Board A's light then gives a short green pulse every 30 seconds on a KITC-A, and stays dark on a XIAO. Flashes every 5 seconds mean something needs attention; see Problems below.</li>
+    </ol>
+    <h3>Adding another Wi-Fi network later</h3>
+    <p>The node can remember three: home, a phone hotspot and work. Hold <kbd>BOOT</kbd> on board A for 2 to 6 seconds (the light comes on white), then let go. The setup network opens again; join it as in step 5 and add the network. No token is needed.</p>
+  </div>
+  </section>
+
+  <div class="card" id="wiring">
+    <h2>Wiring the two boards</h2>
+    <p>With <strong>both boards unplugged</strong>, connect four jumper wires. Choose what each board is, then follow the table: <strong>each row is one wire</strong>. Read it straight across, from the pin on board A to the pin on board B in the same row.</p>
+    <div class="wirepick">
+      <label>Board A is a <select id="wireA"></select></label>
+      <label>Board B is a <select id="wireB"></select></label>
+    </div>
+    <table class="wires">
+      <thead><tr><th>Wire</th><th id="wireAhead">Board A</th><th></th><th id="wireBhead">Board B</th></tr></thead>
+      <tbody id="wires"></tbody>
+    </table>
+    <p class="note" id="wirecross"></p>
+    <p>Then power the pair from <strong>board A's USB port only</strong>. Never plug board B into USB while the power wire is connected.</p>
+  </div>
+
+  <div class="card">
+    <h2>Problems</h2>
+    <h3>The board isn't in the list</h3>
+    <p>Try the board's other USB-C port, then another cable. On Linux, your user may need to be in the <code>dialout</code> group.</p>
+    <h3>Board A's light flashes magenta every 5 seconds (on a XIAO: three flashes every 5 seconds)</h3>
+    <p>Board A can't hear board B. Check every wire against the wiring table above, one row at a time, and that each one is pushed fully onto its pin: jumper wires work loose, and a loose <strong>ground</strong> wire alone stops everything. Then check that board B was installed once from this page; a new board can't work with A until it has been.</p>
+    <h3>The DroneAware-Setup network doesn't appear</h3>
+    <p>Give board A half a minute after plugging it in. A board that is already enrolled doesn't open it: it rejoins its saved Wi-Fi. To add or change a network on it, hold <kbd>BOOT</kbd> for 2 to 6 seconds. To enroll it again from scratch, hold <kbd>BOOT</kbd> for 9 seconds until the light flashes fast; that erases its Wi-Fi and enrollment, and it then needs a new token and a reinstall from this page.</p>
+    <h3>"Couldn't talk to the board"</h3>
+    <p>Hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>, let go of <kbd>BOOT</kbd>, and install again.</p>
+    <h3>Updating later</h3>
+    <p>Come back to this page and install board A again; your Wi-Fi and enrollment stay. Board B updates itself from board A within about two minutes of being powered on, and stops listening for Wi-Fi drones for about a minute while it does.</p>
+  </div>
+</main>
+
+<script type="module">
+import { ESPLoader, Transport } from "./vendor/esptool-js-0.7.0.js";
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ESPRESSIF_USB = 0x303a;   // the C5's own USB port; the other port is a USB-to-serial chip
+let manifest = null, firmware = null, roleFiles = null, busy = false;
+
+/* ---- Page setup ---------------------------------------------------------- */
+
+const roleNow = () => document.querySelector('input[name="role"]:checked').value;
+const boardNow = () => { const r = document.querySelector('input[name="board"]:checked'); return r ? r.value : null; };
+
+/* The board list and each board's pin labels come from the manifest, which
+ * builds them from the firmware's own board table. */
+function showBoards() {
+  const box = $("boards");
+  box.innerHTML = "";
+  manifest.boards.forEach((b, i) => {
+    const l = document.createElement("label"); l.className = "role";
+    const r = document.createElement("input"); r.type = "radio"; r.name = "board"; r.value = b.id; r.checked = i === 0;
+    const t = document.createElement("strong"); t.textContent = b.label;
+    const d = document.createElement("span"); d.textContent = b.about;
+    l.append(r, t, d);
+    box.append(l);
+  });
+  for (const id of ["wireA", "wireB"]) {
+    const sel = $(id);
+    sel.innerHTML = "";
+    for (const b of manifest.boards) {
+      const o = document.createElement("option"); o.value = b.id; o.textContent = b.label; sel.append(o);
+    }
+    sel.addEventListener("change", showWires);
+  }
+  for (const r of document.querySelectorAll('input[name="board"]')) r.addEventListener("change", followPick);
+  followPick();
+}
+
+/* One row per wire, read across: no pin is ever matched to the one below it.
+ * The data wires cross (A's out to B's in), so the table pairs them already
+ * and nobody has to know what TX and RX mean. */
+function showWires() {
+  if (!manifest) return;
+  const a = manifest.boards.find((b) => b.id === $("wireA").value);
+  const b = manifest.boards.find((x) => x.id === $("wireB").value);
+  $("wireAhead").textContent = "Board A";
+  $("wireBhead").textContent = "Board B";
+  const rows = [["1 · data", a.pins.tx, b.pins.rx], ["2 · data", a.pins.rx, b.pins.tx],
+                ["3 · power", a.pins.v, b.pins.v], ["4 · ground", a.pins.g, b.pins.g]];
+  const body = $("wires");
+  body.innerHTML = "";
+  for (const [w, pa, pb] of rows) {
+    const tr = document.createElement("tr");
+    const tw = document.createElement("td"); tw.textContent = `Wire ${w}`;
+    const ta = document.createElement("td"); const ca = document.createElement("code"); ca.textContent = pa; ta.append(ca);
+    const tm = document.createElement("td"); tm.textContent = "to";
+    const tb = document.createElement("td"); const cb = document.createElement("code"); cb.textContent = pb; tb.append(cb);
+    tr.append(tw, ta, tm, tb);
+    body.append(tr);
+  }
+  $("wirecross").textContent = `The two data wires cross over: ${a.pins.tx} goes to ${b.pins.rx}, not to ${b.pins.tx}. ` +
+    "The ground wire matters as much as the others: without it nothing gets through.";
+}
+
+/* The board picked in step 1 fills in the matching side of the wiring table. */
+function followPick() {
+  if (!manifest) return;
+  const id = boardNow();
+  if (id) $(roleNow() === "a" ? "wireA" : "wireB").value = id;
+  showWires();
+}
+for (const r of document.querySelectorAll('input[name="role"]'))
+  r.addEventListener("change", () => { $("go").textContent = `Install board ${roleNow().toUpperCase()}`; followPick(); });
+
+if (!("serial" in navigator)) {
+  $("nobrowser").classList.remove("hidden");
+  $("go").disabled = true;
+}
+
+async function sha256hex(buf) {
+  const d = await crypto.subtle.digest("SHA-256", buf);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* Download and check the firmware while the user reads the page. */
+const ready = (async () => {
+  const r = await fetch("firmware/manifest.json", { cache: "no-cache" });
+  if (!r.ok) throw new Error(`couldn't load the firmware list (HTTP ${r.status})`);
+  manifest = await r.json();
+  $("ver").textContent = `${manifest.version}, build ${manifest.build}`;
+  showBoards();
+  const get = async (f) => {
+    const res = await fetch(`firmware/${f.path}`, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`couldn't download the ${f.name} (HTTP ${res.status})`);
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength !== f.size || (await sha256hex(buf)) !== f.sha256)
+      throw new Error(`the downloaded ${f.name} is damaged; reload the page`);
+    return { ...f, data: new Uint8Array(buf) };
+  };
+  firmware = await Promise.all(manifest.files.map(get));
+  roleFiles = {};
+  for (const [role, byBoard] of Object.entries(manifest.roles)) {
+    roleFiles[role] = {};
+    for (const [id, f] of Object.entries(byBoard)) roleFiles[role][id] = await get(f);
+  }
+})();
+ready.catch((e) => { $("ver").textContent = "Firmware unavailable"; log(`firmware: ${e.message}`); });
+
+/* ---- Progress display ---------------------------------------------------- */
+
+function log(line) {
+  const el = $("log");
+  el.textContent += line + "\n";
+  if (el.textContent.length > 60000) el.textContent = el.textContent.slice(-50000);
+  el.scrollTop = el.scrollHeight;
+}
+function step(name, state = "now") {
+  for (const li of $("steps").children) {
+    if (li.dataset.s === name) li.className = state;
+    else if (state === "now" && li.className === "now") li.className = "ok";
+  }
+}
+function note(t) { $("pnote").textContent = t; }
+function fail(msg) { const e = new Error(msg); e.userFacing = true; return e; }
+
+const terminal = {
+  clean() {},
+  writeLine(s) { if (!/^Writing at /.test(s)) log(s); },
+  write(s) { if (!/^Writing at /.test(s)) log(s); },
+};
+
+/* ---- Install -------------------------------------------------------------- */
+
+function showInfo(el, rows) {
+  el.innerHTML = "";
+  for (const [k, v] of rows) {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    el.append(dt, dd);
+  }
+}
+
+async function install() {
+  if (busy) return;
+  const role = roleNow(), boardId = boardNow();
+  let port;
+  try {
+    // First, while the click still counts: browsers only show the port list in response to one.
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF_USB }] });
+  } catch { return; }                               // the user closed the list
+  busy = true;
+  $("go").disabled = true;
+  for (const id of ["failed", "finishedA", "finishedB"]) $(id).classList.add("hidden");
+  $("progress").classList.remove("hidden");
+  $("ptitle").textContent = `Installing board ${role.toUpperCase()}`;
+  for (const li of $("steps").children) li.className = "";
+  $("bar").value = 0;
+  $("log").textContent = "";
+  let transport = null;
+  try {
+    await ready.catch((e) => { throw fail(`The firmware couldn't be downloaded: ${e.message}`); });
+
+    step("connect");
+    note("Connecting. The board restarts into install mode.");
+    transport = new Transport(port, false);
+    const loader = new ESPLoader({ transport, baudrate: 921600, terminal, debugLogging: false });
+    try { await loader.main(); }
+    catch (e) { log(String(e)); throw fail("Couldn't talk to the board."); }
+
+    step("check");
+    if (loader.chip.CHIP_NAME !== manifest.chip)
+      throw fail(`This is an ${loader.chip.CHIP_NAME}, not an ${manifest.chip}. This firmware only runs on the ESP32-C5.`);
+    const desc = await loader.chip.getChipDescription(loader);
+    const rev = /revision v(\d+)\.(\d+)/.exec(desc);
+    const [maj, min] = rev ? [+rev[1], +rev[2]] : [0, 0];
+    if (maj < manifest.min_revision[0] || (maj === manifest.min_revision[0] && min < manifest.min_revision[1]))
+      throw fail(`This board has an early ESP32-C5 (${desc}). The firmware needs revision v${manifest.min_revision.join(".")} or later, which early boards don't have.`);
+    const mac = await loader.chip.readMac(loader);
+    const flash = await loader.detectFlashSize();
+    const mb = flash ? parseInt(flash, 10) : 0;
+    if (!mb || mb < manifest.min_flash_mb)
+      throw fail(`This board has ${flash || "an unknown amount of"} flash; the firmware needs at least ${manifest.min_flash_mb} MB.`);
+    log(`board: ${desc}, ${flash} flash, MAC ${mac}`);
+    // The chip can't say which board it sits on, but the flash size tells the
+    // listed boards apart: catch a wrong choice in step 1 before writing.
+    const bd = manifest.boards.find((b) => b.id === boardId);
+    if (!bd) throw fail("Choose the board in step 1.");
+    if (bd.flash_mb && mb !== bd.flash_mb) {
+      const other = manifest.boards.find((b) => !b.flash_mb);
+      throw fail(`This board has ${flash} of flash, but a ${bd.label} has ${bd.flash_mb} MB. Check which board you have and choose it in step 1` +
+                 (other ? `, or "${other.label}" if it isn't listed.` : "."));
+    }
+
+    step("write");
+    const erase = $("erase").checked;
+    note(erase ? "Erasing the board, then writing the firmware. This takes about a minute." : "Writing the firmware. This takes about 30 seconds.");
+    // The role goes in with the firmware: the board applies it when it next starts.
+    const parts = [...firmware, roleFiles[role][boardId]];
+    const total = parts.reduce((s, f) => s + f.size, 0);
+    const before = parts.map((_, i) => parts.slice(0, i).reduce((s, f) => s + f.size, 0));
+    const key = (u8) => `${u8.length}:${u8.subarray(0, 32).join(",")}`;
+    const md5Of = new Map(parts.map((f) => [key(f.data), f.md5]));
+    await loader.writeFlash({
+      fileArray: parts.map((f) => ({ data: f.data, address: f.offset })),
+      flashMode: "keep", flashFreq: "keep", flashSize: "keep",
+      eraseAll: erase, compress: true,
+      reportProgress: (i, done, sent) => {
+        const frac = sent ? done / sent : 0;
+        $("bar").value = Math.round(1000 * (before[i] + frac * parts[i].size) / total);
+      },
+      // The board reads each part back and compares it with this.
+      calculateMD5Hash: (image) => md5Of.get(key(image)),
+    });
+    step("verify");
+    note("Everything written matches the download.");
+    // Restarting through the USB control lines lands in install mode on some
+    // computers, so the instructions say to unplug the board; try anyway.
+    try { await loader.after("hard_reset"); } catch {}
+    await transport.disconnect();
+    transport = null;
+    for (const li of $("steps").children) li.className = "ok";
+    $("progress").classList.add("hidden");
+
+    // The firmware names the node after the last three bytes of this MAC.
+    const node = "c5-" + mac.split(":").slice(3).join("").toLowerCase();
+    /* Only board A shows up in My Nodes, under its own name; board B's would send people looking for it. */
+    const rows = [...(role === "a" ? [["Node name", node]] : []), ["Board model", bd.label],
+                  ["Firmware", `${manifest.version} (build ${manifest.build})`], ["Chip", desc], ["MAC address", mac]];
+    showInfo($(role === "a" ? "infoA" : "infoB"), rows);
+    $(role === "a" ? "finishedA" : "finishedB").classList.remove("hidden");
+  } catch (e) {
+    log(`error: ${e && e.stack ? e.stack : e}`);
+    for (const li of $("steps").children) if (li.className === "now") li.className = "bad";
+    $("failmsg").textContent = e.userFacing ? e.message : `Something went wrong: ${e.message || e}`;
+    $("failed").classList.remove("hidden");
+    if (transport) { try { await transport.disconnect(); } catch {} }
+  } finally {
+    busy = false;
+    $("go").disabled = !("serial" in navigator);
+  }
+}
+
+$("go").addEventListener("click", install);
+
+/* Two tabs. #enroll in the address opens the second, so a link can go
+ * straight to it; the wiring and problems cards show under both. */
+function showTab(name) {
+  const enroll = name === "enroll";
+  $("install").classList.toggle("hidden", enroll);
+  $("enroll").classList.toggle("hidden", !enroll);
+  $("tabInstall").setAttribute("aria-selected", String(!enroll));
+  $("tabEnroll").setAttribute("aria-selected", String(enroll));
+  const want = enroll ? "#enroll" : "#install";
+  if (location.hash !== want) history.replaceState(null, "", want);
+}
+$("tabInstall").addEventListener("click", () => showTab("install"));
+$("tabEnroll").addEventListener("click", () => showTab("enroll"));
+for (const b of document.querySelectorAll("[data-goto]"))
+  b.addEventListener("click", () => { showTab(b.dataset.goto); window.scrollTo({ top: 0, behavior: "smooth" }); });
+showTab(location.hash === "#enroll" ? "enroll" : "install");
+for (const id of ["again1", "again2", "again3"])
+  $(id).addEventListener("click", () => {
+    for (const x of ["failed", "finishedA", "finishedB", "progress"]) $(x).classList.add("hidden");
+    $("installer").scrollIntoView({ behavior: "smooth" });
+  });
+</script>
+</body>
+</html>
