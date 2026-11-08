@@ -48,3 +48,12 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 
 # Updates: new firmware runs on trial and the bootloader goes back if it is never confirmed.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Updates must be signed (0.9.3). Board B checks the signature of everything
+# board A sends, against the key that signed the firmware B is running. No
+# eFuses are burned: USB installs still work. The build does NOT sign:
+# releases are signed outside it, so the key never sits in this project.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+# CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES is not set

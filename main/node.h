@@ -7,7 +7,7 @@
 
 /* The server keys on this: "c5node-0." gets the TEST badge and no health
  * alerts; 1.0 turns both off. Keep the prefix stable. */
-#define FW_VERSION   "c5node-0.9.2"
+#define FW_VERSION   "c5node-0.9.3"
 
 /* Version of the feeder agreement text embedded in agreement.txt (copied
  * verbatim from install.sh's show_terms; keep the two in sync). */

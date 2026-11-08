@@ -108,6 +108,11 @@ a { color: var(--accent); }
 
   <section id="install" role="tabpanel" aria-labelledby="tabInstall">
 
+  <div class="card error hidden" id="nofirmware">
+    <h2>The firmware can't be installed</h2>
+    <p id="nofirmmsg"></p>
+  </div>
+
   <div class="card error hidden" id="nobrowser">
     <h2>This browser can't install firmware</h2>
     <p>Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on a Windows, Mac, Linux or ChromeOS computer. Safari, Firefox and phones can't talk to the board over USB.</p>
@@ -260,6 +265,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ESPRESSIF_USB = 0x303a;   // the C5's own USB port; the other port is a USB-to-serial chip
 let manifest = null, firmware = null, roleFiles = null, busy = false;
 
+/* The fingerprint of the DroneAware release signing key: SHA-256 of the
+ * public key as it sits in the firmware's signature block, which is what the
+ * boards trust. From 0.9.3 a board accepts updates over the link only when
+ * they're signed with the same key as the firmware it runs, so installing
+ * anything else (unsigned, or signed with the bench test key) would leave the
+ * pair unable to update. Set once the release key exists; null refuses all
+ * signed firmware. */
+const RELEASE_KEY_DIGEST = null;
+
 /* ---- Page setup ---------------------------------------------------------- */
 
 const roleNow = () => document.querySelector('input[name="role"]:checked').value;
@@ -342,6 +356,10 @@ const ready = (async () => {
   if (!r.ok) throw new Error(`couldn't load the firmware list (HTTP ${r.status})`);
   manifest = await r.json();
   $("ver").textContent = `${manifest.version}, build ${manifest.build}`;
+  if (!manifest.signature)
+    throw new Error("this firmware package isn't signed, so it can't be installed. Let whoever sent you this link know");
+  if (!RELEASE_KEY_DIGEST || manifest.signature.key_digest !== RELEASE_KEY_DIGEST)
+    throw new Error("this firmware isn't signed with the DroneAware release key, so it can't be installed. Let whoever sent you this link know");
   showBoards();
   const get = async (f) => {
     const res = await fetch(`firmware/${f.path}`, { cache: "no-cache" });
@@ -349,6 +367,11 @@ const ready = (async () => {
     const buf = await res.arrayBuffer();
     if (buf.byteLength !== f.size || (await sha256hex(buf)) !== f.sha256)
       throw new Error(`the downloaded ${f.name} is damaged; reload the page`);
+    if (f.part === "app") {                   /* the signature the boards will check */
+      const blk = new Uint8Array(buf, buf.byteLength - 4096, 1216);
+      if (blk[0] !== 0xe7 || (await sha256hex(blk.slice(36, 36 + 776))) !== manifest.signature.key_digest)
+        throw new Error("the firmware's signature doesn't match its package; it can't be installed");
+    }
     return { ...f, data: new Uint8Array(buf) };
   };
   firmware = await Promise.all(manifest.files.map(get));
@@ -358,7 +381,13 @@ const ready = (async () => {
     for (const [id, f] of Object.entries(byBoard)) roleFiles[role][id] = await get(f);
   }
 })();
-ready.catch((e) => { $("ver").textContent = "Firmware unavailable"; log(`firmware: ${e.message}`); });
+ready.catch((e) => {
+  $("ver").textContent = "Firmware unavailable";
+  log(`firmware: ${e.message}`);
+  $("nofirmmsg").textContent = e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".";
+  $("nofirmware").classList.remove("hidden");
+  $("go").disabled = true;
+});
 
 /* ---- Progress display ---------------------------------------------------- */
 

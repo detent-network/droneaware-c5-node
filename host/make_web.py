@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Package a build for the browser installer.
 
-    host/make_web.py [build-dir]        (default: build-usb)
+    host/make_web.py [--allow-signed] [build-dir]        (default: build-usb)
 
 Writes web/install/firmware/<version>/ with the four flash parts and
 web/install/firmware/manifest.json, which the install page reads. Only the
 parts in flasher_args.json are written, at their own offsets, so a reinstall
 leaves the nvs partition (Wi-Fi, node credential, board role) alone. A single
 merged image would fill the gap over nvs with 0xFF and wipe it.
+
+From 0.9.3 the firmware must be signed, but not here: this packages the
+UNSIGNED build, and host/sign_release.py signs it on the release machine,
+where the key lives. An image that is already signed is refused (it would be
+the bench test key), unless --allow-signed, for trying the page on the bench.
 
 Then copy web/install/ to the host as-is (see web/README.md).
 """
@@ -19,7 +24,9 @@ import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-build = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "build-usb")
+args_in = [a for a in sys.argv[1:] if not a.startswith("--")]
+allow_signed = "--allow-signed" in sys.argv[1:]
+build = ROOT / (args_in[0] if args_in else "build-usb")
 out = ROOT / "web" / "install" / "firmware"
 
 version = re.search(r'#define FW_VERSION\s+"([^"]+)"', (ROOT / "main" / "node.h").read_text())[1]
@@ -32,9 +39,25 @@ app = build / args["app"]["file"]
 if version.encode() not in app.read_bytes():
     sys.exit(f"{app} doesn't contain {version}: rebuild first")
 
+# A Secure Boot V2 signature sector follows the image at a 4 KB boundary; the
+# key digest (what boards trust) is SHA-256 of the key fields of its first block.
+def signature_of(data):
+    if len(data) < 4096 or data[-4096] != 0xE7:
+        return None
+    blk = data[-4096:-4096 + 1216]
+    return {"scheme": "secure-boot-v2-rsa3072", "key_digest": hashlib.sha256(blk[36:36 + 776]).hexdigest()}
+
+app_sig = signature_of(app.read_bytes())
+if app_sig and not allow_signed:
+    sys.exit(f"{app} is already signed (key {app_sig['key_digest'][:16]}...): package the unsigned build "
+             "and sign it with host/sign_release.py, or pass --allow-signed for a bench test")
+
+# One version per package, so nobody can install an older build from it.
 dest = out / version
-if dest.exists():
-    shutil.rmtree(dest)
+if out.exists():
+    for old in out.iterdir():
+        if old.is_dir():
+            shutil.rmtree(old)
 dest.mkdir(parents=True)
 
 NAMES = {"bootloader": "bootloader", "partition-table": "partition table", "otadata": "boot slot selector",
@@ -99,6 +122,7 @@ manifest = {
     "min_flash_mb": 4,
     "flash": args["flash_settings"],
     "files": files,
+    "signature": app_sig,            # None until host/sign_release.py signs the firmware
     "boards": boards,
     "roles": roles,
 }
