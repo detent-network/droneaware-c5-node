@@ -127,6 +127,14 @@ manifest = {
     "roles": roles,
 }
 (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+# What boards read to update themselves over the internet (main/fwupdate.c):
+# flat, so the firmware's small JSON helpers can read it. sign_release.py
+# rewrites it with the signed firmware's size, checksum and key.
+app_entry = next(f for f in files if f["part"] == "app")
+ota = {"version": version, "build": build_id, "path": app_entry["path"], "size": app_entry["size"],
+       "sha256": app_entry["sha256"], "key_digest": app_sig["key_digest"] if app_sig else "", "enabled": True}
+(out / "ota.json").write_text(json.dumps(ota, indent=2) + "\n")
 print(f"packaged {version} (build {build_id}) into {dest.relative_to(ROOT)}")
 for f in files + [x for r in roles.values() for x in r.values()]:
     print(f"  0x{f['offset']:06x}  {f['size']:>8}  {f['path']}")

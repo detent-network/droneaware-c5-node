@@ -271,6 +271,14 @@ static void cmd_task(void *arg)
             }
         }
         else if (!strcmp(line, "link ota")) link_ota_start();
+        /* Internet updates: "update check" checks at the next upload; "update
+         * test http://host:port/dir" uses a bench host instead, until restart. */
+        else if (!strcmp(line, "update check")) { fwupdate_check_manual(); printf("checking at the next upload\n"); }
+        else if (!strcmp(line, "update on") || !strcmp(line, "update off")) {
+            fwupdate_set_auto(line[8] == 'n');
+            printf("automatic updates %s\n", fwupdate_auto() ? "on" : "off");
+        }
+        else if (!strncmp(line, "update test ", 12)) { fwupdate_set_test_host(line + 12); printf("checking %s at the next upload\n", line + 12); }
         else if (!strncmp(line, "board ", 6)) {
             if (board_set(line + 6)) {
                 printf("board set; restarting\n");
@@ -292,7 +300,7 @@ static void cmd_task(void *arg)
         }
         else if (!strncmp(line, "uplinkband ", 11) && s_enrolled)
             printf(uplink_set_band(line + 11) ? "uplink band set\n" : "use: uplinkband auto | 5g | 2g\n");
-        else printf("commands: status, hb, hosts, ingest <prod|url|off>, uplinkband <auto|5g|2g>, link <off|a tx rx|b tx rx|ota>, board <id>, reset\n");
+        else printf("commands: status, hb, hosts, ingest <prod|url|off>, uplinkband <auto|5g|2g>, link <off|a tx rx|b tx rx|ota>, board <id>, update <on|off|check|test url>, reset\n");
     }
 }
 

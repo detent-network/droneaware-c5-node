@@ -137,6 +137,13 @@ def main():
         man["signature"] = {"scheme": "secure-boot-v2-rsa3072", "key_digest": key_digest}
         man_path.write_text(json.dumps(man, indent=2) + "\n")
 
+        # What boards read to update themselves over the internet.
+        push = input("Send this release to boards over the internet too? "
+                     "(No: only USB installs from the page get it) [Y/n] ").strip().lower() != "n"
+        ota = {"version": man["version"], "build": man["build"], "path": app["path"], "size": app["size"],
+               "sha256": app["sha256"], "key_digest": key_digest, "enabled": push}
+        (fw / "ota.json").write_text(json.dumps(ota, indent=2) + "\n")
+
         # 4. Repackage under a new name, then sign the tarball for the server.
         name = a.package.name.removesuffix(".tar.gz") + "-signed.tar.gz"
         out_pkg = a.package.with_name(name)
@@ -150,6 +157,7 @@ def main():
         sig.unlink()
     run(["ssh-keygen", "-Y", "sign", "-f", str(a.release_key), "-n", NAMESPACE, str(out_pkg)])
     print(f"\nfirmware {man['version']} signed, key digest {key_digest}")
+    print("boards   " + ("update to it over the internet" if push else "NOT sent over the internet: page installs only"))
     print(f"package  {out_pkg.name}\nsha256   {hashlib.sha256(out_pkg.read_bytes()).hexdigest()}")
     print(f"sig      {sig.name}\n\nSend both files to the server.")
 

@@ -12,9 +12,17 @@ link to its `index.html`. Nothing runs on the server.
 - **Same host for the page and the firmware.** The page fetches the firmware
   with `fetch()`; from another host that needs CORS headers, which GitHub
   release downloads don't send.
-- **Caching:** serve `firmware/manifest.json` with `Cache-Control: no-cache`
-  (the page also asks for it uncached). Versioned firmware folders can be
-  cached forever.
+- **Caching:** serve `firmware/manifest.json` and `firmware/ota.json` with
+  `Cache-Control: no-cache` (the page also asks for the manifest uncached).
+  Versioned firmware folders can be cached forever.
+- **Board updates (0.9.3 on):** board A reads `firmware/ota.json` and then
+  downloads the firmware file it names, from `https://droneaware.io/c5-beta/firmware/`
+  and, if that doesn't answer, `https://detent.network/c5-beta/firmware/`. Serve
+  the same `install/` folder on both. `ota.json` with `"enabled": false` keeps a
+  release on the page without sending it to boards.
+- **Signed packages only:** host the `-signed.tar.gz` that `host/sign_release.py`
+  makes, after checking its `.sig`. The page refuses firmware that isn't signed
+  with the release key, and boards refuse it over the internet and the link.
 - **Types:** `.js` as `text/javascript` (it's an ES module), `.bin` as
   `application/octet-stream`, `.json` as `application/json`.
 - **Not indexed:** the page has `<meta name="robots" content="noindex">`.

@@ -218,7 +218,7 @@ a { color: var(--accent); }
       <li><strong>Join the setup network on your phone.</strong> In your phone's Wi-Fi settings, join the network named <strong>DroneAware-Setup-</strong> followed by four characters. It has no password. The setup page should open by itself.
         <p class="tip"><strong>iPhone:</strong> if the setup page doesn't appear, tap the <span class="infoi" aria-label="info">i</span> button next to the DroneAware-Setup network, then tap the back arrow. The setup page pops up.</p>
         <p class="tip"><strong>Any phone:</strong> if it still doesn't appear, open a browser and go to any web address.</p></li>
-      <li><strong>Fill in the setup page.</strong> Choose your Wi-Fi network and type its password, choose what kind of network it is (Home, Mobile hotspot or Work), paste the token, and accept the agreement.</li>
+      <li><strong>Fill in the setup page.</strong> Choose your Wi-Fi network and type its password, choose what kind of network it is (Home, Mobile hotspot or Work), paste the token, and accept the agreement. Tick <em>Install DroneAware firmware updates automatically</em> only if you want the node to update itself; it stays off otherwise, and you can change it later.</li>
       <li><strong>You're done.</strong> Your phone goes back to its usual Wi-Fi, and the node appears in <strong>My Nodes</strong> within a minute. Rename it and set its location there.
         <br>Board A's light then gives a short green pulse every 30 seconds on a KITC-A, and stays dark on a XIAO. Flashes every 5 seconds mean something needs attention; see Problems below.</li>
     </ol>
@@ -270,9 +270,10 @@ let manifest = null, firmware = null, roleFiles = null, busy = false;
  * boards trust. From 0.9.3 a board accepts updates over the link only when
  * they're signed with the same key as the firmware it runs, so installing
  * anything else (unsigned, or signed with the bench test key) would leave the
- * pair unable to update. Set once the release key exists; null refuses all
- * signed firmware. */
-const RELEASE_KEY_DIGEST = null;
+ * pair unable to update. Made 2026-11-08 on the release machine; printed by
+ * `espsecure digest-sbv2-public-key`. Rotating it means reinstalling every
+ * board by USB. */
+const RELEASE_KEY_DIGEST = "046b3de54d2252d4079ab13ceebae1f9fff7b95eb59e927605e435f220f057af";
 
 /* ---- Page setup ---------------------------------------------------------- */
 
