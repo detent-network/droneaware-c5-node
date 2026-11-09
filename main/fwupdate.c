@@ -9,6 +9,12 @@
  * of the key that signed it. "enabled": false keeps a release on the page for
  * USB installs without sending it to boards.
  *
+ * Whether: only when the operator chose automatic updates on the setup page
+ * (NVS "autoupd" = "on"). It is off until they do, as the Contributor
+ * Agreement promises, and a factory reset turns it off again. The console's
+ * "update check" and "update test" are the operator asking directly, so they
+ * run either way; a server's "firmware_check" does not.
+ *
  * When: a few minutes after start, then every 6 hours, each board at its own
  * random moment so the fleet doesn't download at once. A heartbeat reply with
  * "firmware_check": true, or the console, asks for a check now.
@@ -58,6 +64,7 @@ static int64_t s_next_check;
 static int64_t s_trial_until;          /* 0 unless the running firmware is on trial */
 static char    s_test_base[96];        /* console: a bench host for this boot only */
 static char    s_state[96] = "not checked yet";
+static bool    s_manual;               /* the console asked for this check */
 
 typedef struct {
     char version[24], build[12], path[64], sha256[65], key_digest[65];
@@ -296,6 +303,22 @@ void fwupdate_tick(void)
 
 void fwupdate_check_soon(void) { s_next_check = 0; }
 
+void fwupdate_check_manual(void) { s_manual = true; s_next_check = 0; }
+
+bool fwupdate_auto(void)
+{
+    char v[4];
+    nvs_str("autoupd", v, sizeof v);
+    return !strcmp(v, "on");
+}
+
+void fwupdate_set_auto(bool on)
+{
+    if (on == fwupdate_auto()) return;
+    nvs_put("autoupd", on ? "on" : NULL);
+    ESP_LOGI(TAG, "automatic updates %s", on ? "on" : "off");
+}
+
 bool fwupdate_due(void) { return !s_trial_until && esp_timer_get_time() >= s_next_check; }
 
 void fwupdate_set_test_host(const char *base)
@@ -303,6 +326,7 @@ void fwupdate_set_test_host(const char *base)
     strlcpy(s_test_base, base, sizeof s_test_base);
     size_t l = strlen(s_test_base);
     if (l && s_test_base[l - 1] == '/') s_test_base[l - 1] = 0;
+    s_manual = true;
     s_next_check = 0;
 }
 
@@ -313,6 +337,12 @@ const char *fwupdate_state(void) { return s_state; }
 void fwupdate_run(void)
 {
     s_next_check = esp_timer_get_time() + CHECK_EVERY_US + esp_random() % (30 * 60 * 1000000LL);
+    bool manual = s_manual;
+    s_manual = false;
+    if (!manual && !fwupdate_auto()) {
+        set_state("%s", "off: automatic updates not chosen");
+        return;
+    }
 
     char mine[65], bad[12];
     if (!running_key_digest(mine)) {

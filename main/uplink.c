@@ -545,7 +545,7 @@ static void send_heartbeats(void)
              "\"uplink_rssi\":%d,\"uplink_channel\":%d,\"capture_events\":%lu,"
              "\"capture_dropped\":%lu,\"upload_sent\":%lu,\"upload_target\":\"%s\",\"offair_pct\":%d,"
              "\"buffered\":%d,\"dropped_total\":%lu,\"sent_total\":%lu,\"led_enabled\":%s,"
-             "\"fw_update\":\"%s\"",
+             "\"fw_update\":\"%s\",\"auto_update\":%s",
              g_node_id, (long long)(now / 1000000), FW_VERSION, temp, esp_get_idf_version(), model,
              g_mac, (unsigned long)esp_get_free_heap_size(), have_ap ? ap.rssi : 0,
              have_ap ? ap.primary : 0, (unsigned long)cs.events, (unsigned long)cs.dropped,
@@ -553,7 +553,8 @@ static void send_heartbeats(void)
              /* The Pi's own counters, which the server stores and shows in admin. */
              capture_queued() + s_batch_n,
              (unsigned long)(cs.dropped + s_rejected + s_discarded), (unsigned long)s_sent,
-             led_enabled() ? "true" : "false", fwupdate_state());
+             led_enabled() ? "true" : "false", fwupdate_state(),
+             fwupdate_auto() ? "true" : "false");
 
     /* One heartbeat for the whole board. The Pi sends one per feeder because
      * BLE, 2.4 and 5 GHz are separate programs there; here one radio does all
@@ -798,7 +799,7 @@ void uplink_print_status(void)
            s_last_hb_us ? (long long)((now - s_last_hb_us) / 1000000) : -1LL);
     printf("uplink   band %s, %lu drops during uploads\n", BAND_NAME[s_uplink_band],
            (unsigned long)s_phase_drops);
-    printf("update   %s\n", fwupdate_state());
+    printf("update   %s (automatic %s)\n", fwupdate_state(), fwupdate_auto() ? "on" : "off");
     printf("boot_id  %s, heap free %lu, internal %lu, largest block %lu, lowest ever %lu\n", s_boot_id,
            (unsigned long)esp_get_free_heap_size(),
            (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),

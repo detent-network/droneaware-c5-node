@@ -7,7 +7,7 @@
 
 /* The server keys on this: "c5node-0." gets the TEST badge and no health
  * alerts; 1.0 turns both off. Keep the prefix stable. */
-#define FW_VERSION   "c5node-0.9.3"
+#define FW_VERSION   "c5node-0.9.4"
 
 /* Version of the feeder agreement text embedded in agreement.txt (copied
  * verbatim from install.sh's show_terms; keep the two in sync). */
@@ -173,7 +173,10 @@ void fwupdate_run(void);                   /* connected: check, and install if n
 void fwupdate_tick(void);                  /* goes back to the old firmware when a trial runs out */
 void fwupdate_server_ok(void);             /* a heartbeat was answered: keep trial firmware */
 bool fwupdate_on_trial(void);
-void fwupdate_check_soon(void);
+void fwupdate_check_soon(void);           /* server asked: still only if the operator chose updates */
+void fwupdate_check_manual(void);         /* console: the operator asked, so check either way */
+bool fwupdate_auto(void);                 /* the operator chose automatic updates (setup page) */
+void fwupdate_set_auto(bool on);
 void fwupdate_set_test_host(const char *base);   /* console, bench only */
 const char *fwupdate_state(void);
 
