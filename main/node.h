@@ -173,10 +173,9 @@ void fwupdate_run(void);                   /* connected: check, and install if n
 void fwupdate_tick(void);                  /* goes back to the old firmware when a trial runs out */
 void fwupdate_server_ok(void);             /* a heartbeat was answered: keep trial firmware */
 bool fwupdate_on_trial(void);
-void fwupdate_check_soon(void);           /* server asked: still only if the operator chose updates */
-void fwupdate_check_manual(void);         /* console: the operator asked, so check either way */
-bool fwupdate_auto(void);                 /* the operator chose automatic updates (setup page) */
-void fwupdate_set_auto(bool on);
+void fwupdate_check_soon(void);
+void fwupdate_set_auto(bool on);          /* "auto_update" from each 2xx heartbeat reply */
+bool fwupdate_auto(void);                 /* the owner turned automatic updates on in My Nodes */
 void fwupdate_set_test_host(const char *base);   /* console, bench only */
 const char *fwupdate_state(void);
 
