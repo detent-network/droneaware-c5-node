@@ -112,8 +112,7 @@ static capture_stats_t s_hb_prev;
 static link_cfg_t s_link;
 static uint32_t s_partner_mgmt_prev;
 /* Board A: upload every 5 s, or sooner once this many events are waiting.
- * Each upload costs the server a database connection, so this pacing was
- * agreed with the server side (2026-11-05); don't shorten it unilaterally. */
+ * Don't shorten this without checking with DroneAware first. */
 #define LINKED_UPLOAD_MS     5000
 #define LINKED_EARLY_EVENTS  200
 
@@ -464,8 +463,8 @@ static bool upload(void)
     }
     /* Send what was waiting when the pass began, and no more. Board A keeps
      * capturing while it uploads, so chasing new arrivals turned one pass into
-     * a string of tiny POSTs (3-4 a second, 2026-11-05), and each POST costs the
-     * server a database connection. Later arrivals wait for the next pass. */
+     * a string of tiny POSTs (3-4 a second, 2026-11-05), each one extra work for
+     * the server. Later arrivals wait for the next pass. */
     int left = capture_queued();
     int64_t deadline = esp_timer_get_time() + (int64_t)UPLOAD_MS * 1000;
     while (esp_timer_get_time() < deadline) {
@@ -733,11 +732,10 @@ bool uplink_set_ingest(const char *arg)
     if (!strcmp(arg, "off")) {
         s_ingest[0] = 0;
     } else if (!strcmp(arg, "prod")) {
-        /* Production /ingest, approved by the server side for c5node-0.x test
-         * boards on 2026-11-05. Goes to api_base() with the usual failover. */
+        /* Production /ingest, through api_base() with the usual failover. */
         strlcpy(s_ingest, "prod", sizeof s_ingest);
     } else if (!strncmp(arg, "http://", 7) && strlen(arg) < sizeof s_ingest) {
-        /* Test receivers only until the server gives the go-ahead. */
+        /* A test receiver of your own, for development. */
         strlcpy(s_ingest, arg, sizeof s_ingest);
         size_t l = strlen(s_ingest);
         if (l && s_ingest[l - 1] == '/') s_ingest[l - 1] = 0;

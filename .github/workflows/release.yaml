@@ -1,0 +1,28 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        type: string
+        description: Firmware version without the prefix (e.g. 0.9.5). Must match FW_VERSION in main/node.h.
+      publish:
+        default: true
+        type: boolean
+        description: Create a draft GitHub release with the unsigned package (defaults to true)
+      prerelease:
+        default: true
+        type: boolean
+        description: Mark it as a pre-release. Keep this on for every 0.x beta.
+jobs:
+  build-and-publish:
+    uses: ./.github/workflows/build.yaml
+    permissions:
+      # Contents write is required to create the draft release
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      version: ${{ inputs.version }}
+      publish: ${{ inputs.publish }}
+      prerelease: ${{ inputs.prerelease }}

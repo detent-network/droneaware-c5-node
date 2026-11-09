@@ -1,0 +1,118 @@
+name: Reusable Build and Release
+on:
+  workflow_call:
+    inputs:
+      # Release version without the prefix (0.9.5); must match FW_VERSION in
+      # main/node.h. Empty for pull requests, which only check and build.
+      version:
+        default: ""
+        type: string
+      publish:
+        default: false
+        type: boolean
+      prerelease:
+        default: true
+        type: boolean
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Espressif's own image, pinned to the ESP-IDF version the firmware is
+    # tested on. A different IDF can change the image layout or the signing
+    # format, so it moves only on purpose, together with README.md.
+    container: espressif/idf:v6.0.3
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0          # the secret check reads the whole history
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: No private keys in the files or the history
+        run: python3 host/check_release.py secrets
+
+      - name: Host tools compile
+        run: python3 -m py_compile host/*.py
+
+      - name: Build
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
+              -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" build
+
+      - name: Version and update-slot size
+        run: |
+          if [[ -n "$VERSION" ]]; then
+            python3 host/check_release.py build --version "$VERSION"
+          else
+            python3 host/check_release.py build
+          fi
+        env:
+          VERSION: ${{ inputs.version }}
+
+      # The UNSIGNED package. The signing key never comes to GitHub: the
+      # release machine signs this exact file with host/sign_release.py.
+      - name: Package the install page
+        run: |
+          python3 host/make_web.py
+          V=$(sed -nE 's/^#define FW_VERSION +"([^"]+)".*/\1/p' main/node.h)
+          mkdir -p dist
+          tar -C web -czf "dist/c5-beta-install-${V}.tar.gz" install
+          cp build-usb/c5node.bin "dist/${V}-unsigned.bin"
+          (cd dist && sha256sum *)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: c5-package
+          path: dist/
+
+  release:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        id: download
+        with:
+          name: c5-package
+          path: dist
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+
+      # A DRAFT: nobody sees it, and the tag isn't made, until it's published.
+      # The package in it is unsigned; signing adds the files that go live.
+      - name: Create draft release
+        run: |
+          TAG="c5node-${VERSION#c5node-}"
+          FLAGS=(--draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes)
+          [[ "$PRERELEASE" == "true" ]] && FLAGS+=(--prerelease)
+          gh release create "$TAG" dist/* "${FLAGS[@]}"
+          {
+            gh release view "$TAG" --json body -q .body
+            echo ""
+            echo "## Before publishing"
+            echo ""
+            echo "This draft holds the UNSIGNED build from CI. On the release machine:"
+            echo ""
+            echo '1. Download `c5-beta-install-'"$TAG"'.tar.gz` and check its SHA-256 below.'
+            echo '2. Sign it with `host/sign_release.py`.'
+            echo '3. Upload the `-signed.tar.gz` and its `.sig` to this draft, then publish it.'
+            echo ""
+            echo "## SHA256 Checksums (unsigned build)"
+            echo ""
+            echo '```'
+            (cd dist && sha256sum *)
+            echo '```'
+          } > notes.md
+          gh release edit "$TAG" --notes-file notes.md
+        env:
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
