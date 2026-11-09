@@ -9,15 +9,18 @@
  * of the key that signed it. "enabled": false keeps a release on the page for
  * USB installs without sending it to boards.
  *
- * Whether: only when the operator chose automatic updates on the setup page
- * (NVS "autoupd" = "on"). It is off until they do, as the Contributor
- * Agreement promises, and a factory reset turns it off again. The console's
- * "update check" and "update test" are the operator asking directly, so they
- * run either way; a server's "firmware_check" does not.
+ * Whether: only while the node's owner has turned automatic updates on in My
+ * Nodes. The server says so in every heartbeat reply ("auto_update": true);
+ * a 2xx reply without it means off, and no reply keeps the last answer. The
+ * answer is kept in memory only, so every start, a USB reinstall included,
+ * begins with updates off until the first heartbeat reply. While off, the
+ * check still reads ota.json, to report that a newer version exists, but
+ * never downloads.
  *
  * When: a few minutes after start, then every 6 hours, each board at its own
  * random moment so the fleet doesn't download at once. A heartbeat reply with
- * "firmware_check": true, or the console, asks for a check now.
+ * "firmware_check": true (obeyed only while updates are on), or the console,
+ * asks for a check now.
  *
  * Which: only a NEWER version than the one running, never the same or older,
  * and never a build this board already had to give up on. The image must be
@@ -63,8 +66,8 @@ static const char *FW_HOSTS[2] = { FW_PRIMARY, FW_FALLBACK };
 static int64_t s_next_check;
 static int64_t s_trial_until;          /* 0 unless the running firmware is on trial */
 static char    s_test_base[96];        /* console: a bench host for this boot only */
-static char    s_state[96] = "not checked yet";
-static bool    s_manual;               /* the console asked for this check */
+static char    s_state[96] = "automatic updates off";
+static bool    s_auto;                 /* the owner's choice, from the last heartbeat reply */
 
 typedef struct {
     char version[24], build[12], path[64], sha256[65], key_digest[65];
@@ -303,20 +306,25 @@ void fwupdate_tick(void)
 
 void fwupdate_check_soon(void) { s_next_check = 0; }
 
-void fwupdate_check_manual(void) { s_manual = true; s_next_check = 0; }
-
-bool fwupdate_auto(void)
-{
-    char v[4];
-    nvs_str("autoupd", v, sizeof v);
-    return !strcmp(v, "on");
-}
-
+/* From each 2xx heartbeat reply. Nothing is downloading meanwhile: replies
+ * and downloads share the uplink task. */
 void fwupdate_set_auto(bool on)
 {
-    if (on == fwupdate_auto()) return;
-    nvs_put("autoupd", on ? "on" : NULL);
-    ESP_LOGI(TAG, "automatic updates %s", on ? "on" : "off");
+    if (on == s_auto) return;
+    s_auto = on;
+    ESP_LOGI(TAG, "automatic updates %s (owner's setting)", on ? "on" : "off");
+    /* Just turned on in My Nodes: look within minutes, not at the next 6-hour check. */
+    int64_t soon = esp_timer_get_time() + FIRST_CHECK_US + esp_random() % (2 * 60 * 1000000LL);
+    if (on && s_next_check > soon) s_next_check = soon;
+    set_state("%s", on ? "not checked yet" : "automatic updates off");
+}
+
+bool fwupdate_auto(void) { return s_auto; }
+
+/* "c5node-0.9.5" -> "0.9.5", for what My Nodes shows. */
+static const char *short_ver(const char *v)
+{
+    return strncmp(v, "c5node-", 7) ? v : v + 7;
 }
 
 bool fwupdate_due(void) { return !s_trial_until && esp_timer_get_time() >= s_next_check; }
@@ -326,7 +334,6 @@ void fwupdate_set_test_host(const char *base)
     strlcpy(s_test_base, base, sizeof s_test_base);
     size_t l = strlen(s_test_base);
     if (l && s_test_base[l - 1] == '/') s_test_base[l - 1] = 0;
-    s_manual = true;
     s_next_check = 0;
 }
 
@@ -337,12 +344,6 @@ const char *fwupdate_state(void) { return s_state; }
 void fwupdate_run(void)
 {
     s_next_check = esp_timer_get_time() + CHECK_EVERY_US + esp_random() % (30 * 60 * 1000000LL);
-    bool manual = s_manual;
-    s_manual = false;
-    if (!manual && !fwupdate_auto()) {
-        set_state("%s", "off: automatic updates not chosen");
-        return;
-    }
 
     char mine[65], bad[12];
     if (!running_key_digest(mine)) {
@@ -361,15 +362,21 @@ void fwupdate_run(void)
         if (read_release(b, &r)) base = b;
     }
     if (!base) {
-        set_state("%s", "check failed: no firmware host answered");
+        set_state("%s", s_auto ? "check failed: no firmware host answered" : "automatic updates off");
         return;
     }
     long have = version_num(FW_VERSION), offered = version_num(r.version);
-    if (r.enabled == 0) { set_state("up to date (%s is not offered to boards)", r.version); return; }
-    if (offered <= have) { set_state("up to date (%s offered)", r.version); return; }
-    if (!strcmp(r.build, bad)) { set_state("skipping %s: it failed on this board", r.version); return; }
+    bool newer = r.enabled != 0 && offered > have;
+    if (!s_auto) {
+        /* Off: report what exists, install nothing. */
+        if (newer) set_state("automatic updates off; %s available", short_ver(r.version));
+        else set_state("%s", "automatic updates off");
+        return;
+    }
+    if (!newer) { set_state("up to date (%s)", short_ver(FW_VERSION)); return; }
+    if (!strcmp(r.build, bad)) { set_state("skipping %s: it failed on this board", short_ver(r.version)); return; }
     if (strcmp(r.key_digest, mine)) {
-        set_state("skipping %s: signed with a different key", r.version);
+        set_state("skipping %s: signed with a different key", short_ver(r.version));
         ESP_LOGW(TAG, "update: %s is signed with key %.16s..., this firmware with %.16s...; not installing",
                  r.version, r.key_digest, mine);
         return;
@@ -377,7 +384,7 @@ void fwupdate_run(void)
 
     ESP_LOGI(TAG, "update: %s (build %s) offered, this board runs %s; downloading from %s",
              r.version, r.build, FW_VERSION, base);
-    set_state("installing %s", r.version);
+    set_state("downloading %s", short_ver(r.version));
     capture_pause();
     nvs_put("otatry", r.build);
     const char *fail = download(base, &r);
@@ -389,7 +396,7 @@ void fwupdate_run(void)
     nvs_put("otatry", NULL);
     capture_run();
     char why[96];
-    snprintf(why, sizeof why, "%.20s failed: %s", r.version, fail);
+    snprintf(why, sizeof why, "%.20s failed: %s", short_ver(r.version), fail);
     set_state("%s", why);
     ESP_LOGE(TAG, "update: %s", why);
     s_next_check = esp_timer_get_time() + RETRY_FAIL_US;

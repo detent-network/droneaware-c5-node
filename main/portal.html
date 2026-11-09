@@ -69,12 +69,6 @@ pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;max-height:
   <label class="agree"><input type="checkbox" id="agree"> I have read and accept the Contributor Agreement</label>
   </div>
 
-  <div id="updbox">
-  <label class="agree"><input type="checkbox" id="autoupd"> Install DroneAware firmware updates automatically</label>
-  <div class="hint">Off unless you tick it. When it's on, the node checks about every 6 hours for a new version signed by DroneAware and installs it by itself, pausing detection for a short while. You can change this later: hold the node's BOOT button for 2 to 6 seconds to open this page again.</div>
-  <div class="hint" id="updmsg"></div>
-  </div>
-
   <button class="go" id="go" type="submit">Connect and enroll</button>
   <div id="status"></div>
 </form>
@@ -84,10 +78,6 @@ pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;max-height:
   <div id="savedlist"></div>
 </div>
 
-<div class="card saved" id="updcard" style="display:none">
-  <h2>Automatic updates</h2>
-</div>
-
 <p class="hint" id="footnote">You'll set the node's location in My Nodes after it's enrolled.</p>
 </main>
 <script>
@@ -95,7 +85,6 @@ const $ = id => document.getElementById(id);
 let polling = null;
 let wifiOnly = false;
 let slotChosen = false;
-let updTouched = false;
 const SLOTS = [['home', 'Home'], ['mobile', 'Mobile hotspot'], ['work', 'Work or off-site']];
 
 /* What each slot holds, a sensible default slot, and the Forget buttons. */
@@ -156,10 +145,6 @@ async function scan(refresh) {
       $('footnote').style.display = 'none';
       $('go').textContent = 'Connect';
       showSaved(j.saved);
-      /* Here the choice saves on its own, without changing the Wi-Fi. */
-      $('updcard').appendChild($('updbox'));
-      $('updcard').style.display = 'block';
-      if (!updTouched) $('autoupd').checked = !!j.auto_update;
     }
     const sel = $('net'), keep = sel.value;
     sel.innerHTML = '';
@@ -178,21 +163,6 @@ async function scan(refresh) {
   } catch (e) { /* the board may be busy scanning; the user can rescan */ }
 }
 
-$('autoupd').onchange = async () => {
-  updTouched = true;
-  if (!wifiOnly) return;
-  const on = $('autoupd').checked;
-  $('updmsg').textContent = 'Saving…';
-  try {
-    const r = await fetch('/autoupdate', {method: 'POST', body: new URLSearchParams({on: on ? '1' : '0'})});
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.msg);
-    $('updmsg').textContent = on ? 'Saved: automatic updates are on.' : 'Saved: automatic updates are off.';
-  } catch (e) {
-    $('autoupd').checked = !on;
-    $('updmsg').textContent = 'Not saved. Try again.';
-  }
-};
 $('net').onchange = () => { $('other').style.display = $('net').value === '__other__' ? 'block' : 'none'; };
 $('rescan').onclick = () => { $('net').innerHTML = '<option>Scanning…</option>'; scan(true); };
 
@@ -215,8 +185,7 @@ $('f').onsubmit = async e => {
   const ssid = $('net').value === '__other__' ? $('other').value.trim() : $('net').value;
   if (!wifiOnly && !$('agree').checked) { show('Please read and accept the Contributor Agreement.', 'bad'); $('terms').open = true; return; }
   const slot = document.querySelector('input[name="slot"]:checked').value;
-  const body = new URLSearchParams({ssid, pass: $('pass').value, slot, token: $('token').value.trim(), agree: '1',
-                                    autoupd: $('autoupd').checked ? '1' : '0'});
+  const body = new URLSearchParams({ssid, pass: $('pass').value, slot, token: $('token').value.trim(), agree: '1'});
   $('go').disabled = true;
   try {
     const r = await fetch('/setup', {method: 'POST', body});

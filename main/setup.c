@@ -379,8 +379,8 @@ static esp_err_t h_scan(httpd_req_t *r)
     char *out = malloc(sizeof s_scan + sizeof saved + 128);
     if (!out) return httpd_resp_send_500(r);
     snprintf(out, sizeof s_scan + sizeof saved + 128,
-             "{\"node_id\":\"%s\",\"mode\":\"%s\",\"auto_update\":%s,\"saved\":%s,\"networks\":%s}",
-             g_node_id, s_change_only ? "wifi" : "enroll", fwupdate_auto() ? "true" : "false", saved, s_scan);
+             "{\"node_id\":\"%s\",\"mode\":\"%s\",\"saved\":%s,\"networks\":%s}",
+             g_node_id, s_change_only ? "wifi" : "enroll", saved, s_scan);
     esp_err_t err = send_json(r, out);
     free(out);
     return err;
@@ -417,8 +417,6 @@ static esp_err_t h_setup(httpd_req_t *r)
     /* Same consent install.sh takes: the server records it with the
      * enrollment as the audit trail. */
     bool agreed = httpd_query_key_value(body, "agree", raw, sizeof raw) == ESP_OK && !strcmp(raw, "1");
-    /* Automatic updates: only when ticked, never by default (agreement 7). */
-    bool autoupd = httpd_query_key_value(body, "autoupd", raw, sizeof raw) == ESP_OK && !strcmp(raw, "1");
 
     wifi_net_t c = { 0 };
     if (httpd_query_key_value(body, "ssid", raw, sizeof raw) == ESP_OK)
@@ -443,7 +441,6 @@ static esp_err_t h_setup(httpd_req_t *r)
     if (!s_change_only && !s_token[0])
         return send_json(r, "{\"ok\":false,\"msg\":\"Paste your DroneAware token.\"}");
 
-    if (!s_change_only) fwupdate_set_auto(autoupd);
     s_try = c;
     s_try_slot = slot;
     set_state(ST_JOINING, "Joining \"%s\"... Your phone may briefly drop off this setup network.", c.ssid);
@@ -475,24 +472,6 @@ static esp_err_t h_forget(httpd_req_t *r)
     return send_json(r, "{\"ok\":true}");
 }
 
-/* Wi-Fi change mode: turn automatic updates on or off, nothing else. This is
- * the "via Settings" route the agreement promises; a new install chooses on
- * the enrollment form instead. */
-static esp_err_t h_autoupdate(httpd_req_t *r)
-{
-    char body[32], raw[8];
-    int len = r->content_len;
-    if (!s_change_only)
-        return send_json(r, "{\"ok\":false,\"msg\":\"Choose this on the setup form.\"}");
-    if (len <= 0 || len >= (int)sizeof body || httpd_req_recv(r, body, len) != len)
-        return send_json(r, "{\"ok\":false,\"msg\":\"Bad request.\"}");
-    body[len] = 0;
-    bool on = httpd_query_key_value(body, "on", raw, sizeof raw) == ESP_OK && !strcmp(raw, "1");
-    fwupdate_set_auto(on);
-    return send_json(r, fwupdate_auto() == on ? "{\"ok\":true}"
-                                             : "{\"ok\":false,\"msg\":\"The board couldn't save that. Try again.\"}");
-}
-
 /* Anything else (phone OS connectivity checks included) lands on the
  * portal. iOS needs a body, not just the redirect, to detect it. */
 static esp_err_t h_404(httpd_req_t *r, httpd_err_code_t err)
@@ -519,7 +498,6 @@ static void start_http(void)
         { .uri = "/status", .method = HTTP_GET,  .handler = h_status },
         { .uri = "/setup",  .method = HTTP_POST, .handler = h_setup },
         { .uri = "/forget", .method = HTTP_POST, .handler = h_forget },
-        { .uri = "/autoupdate", .method = HTTP_POST, .handler = h_autoupdate },
     };
     for (size_t i = 0; i < sizeof uris / sizeof uris[0]; i++) httpd_register_uri_handler(s, &uris[i]);
     httpd_register_err_handler(s, HTTPD_404_NOT_FOUND, h_404);
