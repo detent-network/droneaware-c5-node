@@ -10,6 +10,7 @@
  * Three in a row move to the other host; after six hours on the fallback
  * the next request tries the primary again.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -38,8 +39,42 @@ static int     s_host;
 static int     s_fail_streak;
 static int64_t s_switched_us;
 static bool    s_local_fail;       /* the last failure says nothing about the host */
+static char    s_why[2][64];       /* why each host last gave no answer, for people */
 
 const char *api_base(void) { return HOSTS[s_host]; }
+
+const char *api_failure(int host) { return s_why[host & 1][0] ? s_why[host & 1] : "no answer"; }
+
+/* What went wrong opening a connection, in words: the setup page shows it,
+ * so a tester can tell a DNS problem from a refused or failed connection. */
+static void describe_failure(esp_http_client_handle_t c, esp_err_t e, int tls_code, int tls_flags,
+                             char *out, size_t n)
+{
+    int err = esp_http_client_get_errno(c);
+    switch (e) {
+    case ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME:
+        snprintf(out, n, "address lookup (DNS) failed");
+        break;
+    case ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT:
+        snprintf(out, n, "connection timed out");
+        break;
+    case ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST:
+        if (err == ECONNRESET || err == ECONNREFUSED) snprintf(out, n, "connection refused");
+        else if (err == EHOSTUNREACH || err == ENETUNREACH) snprintf(out, n, "no route to the server");
+        else snprintf(out, n, "couldn't connect (error %d)", err);
+        break;
+    case ESP_ERR_MBEDTLS_SSL_SETUP_FAILED:
+        snprintf(out, n, "out of memory for a secure connection");
+        break;
+    case ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED:
+        if (tls_flags) snprintf(out, n, "server certificate not trusted (flags 0x%x)", tls_flags);
+        else snprintf(out, n, "secure connection failed (-0x%04x)", -tls_code);
+        break;
+    default:
+        snprintf(out, n, "couldn't connect (%s)", esp_err_to_name(e));
+        break;
+    }
+}
 
 static void use_host(int h)
 {
@@ -118,12 +153,15 @@ static int keepalive_request(const char *url, const char *json, const char *toke
     if (esp_http_client_open(c, len) != ESP_OK) {
         /* Out of memory setting up TLS is this board's problem, not the host's. */
         int code = 0, flags = 0;
-        s_local_fail = esp_http_client_get_and_clear_last_tls_error(c, &code, &flags) == ESP_ERR_MBEDTLS_SSL_SETUP_FAILED;
+        esp_err_t e = esp_http_client_get_and_clear_last_tls_error(c, &code, &flags);
+        s_local_fail = e == ESP_ERR_MBEDTLS_SSL_SETUP_FAILED;
+        describe_failure(c, e, code, flags, s_why[s_conn_base == HOSTS[1]], sizeof s_why[0]);
         return -1;
     }
     int64_t t1 = esp_timer_get_time();
     if (esp_http_client_write(c, json, len) != len || esp_http_client_fetch_headers(c) < 0) {
         s_local_fail = true;        /* the host accepted us, so it isn't down */
+        snprintf(s_why[s_conn_base == HOSTS[1]], sizeof s_why[0], "connection dropped after connecting");
         return -1;
     }
     ESP_LOGI(TAG, "api: %s %lld ms, server reply %lld ms",
@@ -146,6 +184,7 @@ static int post_once(const char *base, const char *path, const char *json,
 {
     char url[160];
     snprintf(url, sizeof url, "%s%s", base, path);
+    s_why[base == HOSTS[1]][0] = 0;
     if (s_conn && s_conn_base != base) api_close();
     bool was_open = s_conn_open;
     if (!s_conn) {
@@ -188,11 +227,12 @@ static int api_post_x(const char *path, const char *json, const char *token, con
         s_fail_streak = 0;
         return st;
     }
-    ESP_LOGW(TAG, "no answer from %s", HOSTS[s_host]);
+    ESP_LOGW(TAG, "no answer from %s: %s", HOSTS[s_host], api_failure(s_host));
     if (try_both) {
         int other = !s_host;
         st = post_once(HOSTS[other], path, json, token, idem_key, resp, resp_len);
         if (st > 0) use_host(other);
+        else ESP_LOGW(TAG, "no answer from %s: %s", HOSTS[other], api_failure(other));
         return st;
     }
     if (!s_local_fail && ++s_fail_streak >= FAILOVER_AFTER) use_host(!s_host);

@@ -38,23 +38,34 @@ idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" build
 ```
 
-Flash a board over USB (keeps its Wi-Fi, enrollment and role):
+Official releases are signed, and the firmware checks every update against
+the key that signed it. **An unsigned build doesn't start at all**: ESP-IDF
+stops it at boot, because it could never verify an update. So sign your build
+with a key of your own before flashing it. Make the key once, and keep it
+outside this repository:
 
 ```
-idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
-    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" -p /dev/ttyACM0 flash
+python -m espsecure generate-signing-key --version 2 --scheme rsa3072 ~/c5-my-dev-key.pem
 ```
 
-### Signed updates
+Then, after each build, sign it and flash it (keeps the board's Wi-Fi,
+enrollment and role):
 
-Official releases are signed. A board running one accepts a new firmware,
-over the internet or from its partner board, only if it is signed with the
-same key. A build you make yourself is unsigned, so:
+```
+python -m espsecure sign-data --version 2 --keyfile ~/c5-my-dev-key.pem \
+    --output build-usb/c5node-signed.bin build-usb/c5node.bin
+python -m esptool --chip esp32c5 -p /dev/ttyACM0 write-flash \
+    0x2000 build-usb/bootloader/bootloader.bin 0x8000 build-usb/partition_table/partition-table.bin \
+    0xf000 build-usb/ota_data_initial.bin 0x20000 build-usb/c5node-signed.bin
+```
 
-- a board running your build won't accept updates over the internet or the
-  link (flash both boards yourself over USB);
-- to go back to official releases, reinstall both boards from the installer
-  page.
+(`idf.py flash` writes the unsigned image, which then won't start.)
+
+A board accepts updates over the internet or from its partner board only
+when they are signed with the same key as the firmware it runs. So a board
+running your build won't take official updates, and an official board won't
+take yours: flash both boards of a pair yourself, and reinstall both from the
+installer page to go back to official releases.
 
 ## Release (maintainers)
 

@@ -7,7 +7,7 @@
 
 /* The server keys on this: "c5node-0." gets the TEST badge and no health
  * alerts; 1.0 turns both off. Keep the prefix stable. */
-#define FW_VERSION   "c5node-0.9.4"
+#define FW_VERSION   "c5node-0.9.5"
 
 /* Version of the feeder agreement text embedded in agreement.txt (copied
  * verbatim from install.sh's show_terms; keep the two in sync). */
@@ -69,6 +69,7 @@ int       slot_from_name(const char *name);   /* -1 if not a slot name */
 int  api_post(const char *path, const char *json, const char *token,
               char *resp, size_t resp_len, bool try_both);
 const char *api_base(void);
+const char *api_failure(int host);     /* 0 primary, 1 fallback: why it last gave no answer */
 
 /* POST to a full URL (the ingest target). idem_key, if given, is sent as
  * Idempotency-Key. Same return convention as api_post. */

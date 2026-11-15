@@ -45,6 +45,19 @@ static const char *ST_NAME[] = { "idle", "joining", "wifi_failed", "enrolling", 
 #define STA_FAIL BIT1
 
 static EventGroupHandle_t s_ev;
+
+/* The setup network's own address. Not ESP-IDF's default 192.168.4.1: eero
+ * routers, among others, give their own networks 192.168.4.x, and then the
+ * board can't tell its router (and DNS server) from itself. Its lookups were
+ * answered by its own setup DNS server and its connections refused by itself,
+ * so enrollment failed on such networks (2026-11-15). This range is one home
+ * and phone networks don't use. A bench build can override it. */
+#ifndef SETUP_AP_IP
+#define SETUP_AP_IP   "10.217.83.1"
+#endif
+#define SETUP_AP_MASK "255.255.255.0"
+static esp_netif_t *s_ap_netif, *s_sta_netif;
+static int s_join_rssi;
 static volatile int s_state = ST_IDLE;
 static volatile int s_fail_reason;
 static char s_msg[320];
@@ -179,6 +192,45 @@ static bool join(void)
     return false;
 }
 
+static bool in_setup_net(uint32_t addr, const esp_netif_ip_info_t *ap)
+{
+    return addr && (addr & ap->netmask.addr) == (ap->ip.addr & ap->netmask.addr);
+}
+
+/* Log what the network gave the board, and refuse to enroll through a network
+ * whose addresses overlap the setup network's: every request would come back
+ * to the board itself (see SETUP_AP_IP). Returns true when it's safe. */
+static bool joined_network_ok(void)
+{
+    esp_netif_ip_info_t s = { 0 }, a = { 0 };
+    esp_netif_dns_info_t d[2] = { 0 };
+    esp_netif_get_ip_info(s_sta_netif, &s);
+    esp_netif_get_ip_info(s_ap_netif, &a);
+    esp_netif_get_dns_info(s_sta_netif, ESP_NETIF_DNS_MAIN, &d[0]);
+    esp_netif_get_dns_info(s_sta_netif, ESP_NETIF_DNS_BACKUP, &d[1]);
+    uint32_t dns[2];
+    for (int i = 0; i < 2; i++)
+        dns[i] = d[i].ip.type == ESP_IPADDR_TYPE_V4 ? d[i].ip.u_addr.ip4.addr : 0;
+    wifi_ap_record_t r = { 0 };
+    s_join_rssi = esp_wifi_sta_get_ap_info(&r) == ESP_OK ? r.rssi : 0;
+    esp_ip4_addr_t d0 = { .addr = dns[0] }, d1 = { .addr = dns[1] };
+    ESP_LOGI(TAG, "joined \"%s\": address " IPSTR "/%d, gateway " IPSTR ", DNS " IPSTR " " IPSTR
+             ", signal %d dBm, channel %d", s_try.ssid, IP2STR(&s.ip), __builtin_popcount(s.netmask.addr),
+             IP2STR(&s.gw), IP2STR(&d0), IP2STR(&d1), s_join_rssi, r.primary);
+
+    uint32_t both = a.netmask.addr & s.netmask.addr;
+    bool clash = (s.ip.addr & both) == (a.ip.addr & both) || in_setup_net(s.gw.addr, &a) ||
+                 in_setup_net(dns[0], &a) || in_setup_net(dns[1], &a);
+    if (!clash) return true;
+    ESP_LOGE(TAG, "\"%s\" overlaps the setup network " IPSTR "/%d; not enrolling through it",
+             s_try.ssid, IP2STR(&a.ip), __builtin_popcount(a.netmask.addr));
+    set_state(ST_ENROLL_FAILED, "Joined \"%s\", but it uses the same addresses (" IPSTR ") as this "
+              "board's setup network, so the board can't reach the internet through it. Please try "
+              "another network, and tell DroneAware support which router you have.",
+              s_try.ssid, IP2STR(&s.gw));
+    return false;
+}
+
 static void enroll(void)
 {
     set_state(ST_ENROLLING, "Connected to \"%s\". Enrolling with DroneAware...", s_try.ssid);
@@ -240,8 +292,9 @@ static void enroll(void)
         set_state(ST_ENROLL_FAILED, "DroneAware couldn't read the board's request (HTTP 422). "
                   "This is a firmware problem; please report it.");
     } else if (st < 0) {
-        set_state(ST_ENROLL_FAILED, "Joined \"%s\" but couldn't reach DroneAware. "
-                  "Does this network have internet access?", s_try.ssid);
+        set_state(ST_ENROLL_FAILED, "Joined \"%s\" (signal %d dBm) but couldn't reach DroneAware. "
+                  "droneaware.io: %s. detent.network: %s. Does this network have internet access?",
+                  s_try.ssid, s_join_rssi, api_failure(0), api_failure(1));
     } else {
         set_state(ST_ENROLL_FAILED, "DroneAware didn't accept the enrollment (HTTP %d): %.160s", st, resp);
     }
@@ -270,7 +323,7 @@ static void worker_task(void *arg)
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         if (join()) {
             if (s_change_only) change_wifi();
-            else enroll();
+            else if (joined_network_ok()) enroll();
         }
         memset(s_token, 0, sizeof s_token);
     }
@@ -477,7 +530,7 @@ static esp_err_t h_forget(httpd_req_t *r)
 static esp_err_t h_404(httpd_req_t *r, httpd_err_code_t err)
 {
     httpd_resp_set_status(r, "302 Found");
-    httpd_resp_set_hdr(r, "Location", "http://192.168.4.1/");
+    httpd_resp_set_hdr(r, "Location", "http://" SETUP_AP_IP "/");
     return httpd_resp_sendstr(r, "DroneAware setup");
 }
 
@@ -507,10 +560,13 @@ static void start_http(void)
 static void announce_portal(esp_netif_t *ap)
 {
     static char uri[32];
-    esp_netif_ip_info_t ip;
-    esp_netif_get_ip_info(ap, &ip);
+    esp_netif_ip_info_t ip = { 0 };
+    ip.ip.addr = ipaddr_addr(SETUP_AP_IP);
+    ip.gw = ip.ip;
+    ip.netmask.addr = ipaddr_addr(SETUP_AP_MASK);
     snprintf(uri, sizeof uri, "http://" IPSTR, IP2STR(&ip.ip));
     esp_netif_dhcps_stop(ap);
+    if (esp_netif_set_ip_info(ap, &ip) != ESP_OK) ESP_LOGE(TAG, "couldn't set the setup network's address");
     esp_netif_dhcps_option(ap, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI, uri, strlen(uri));
     esp_netif_dhcps_start(ap);
 }
@@ -524,6 +580,8 @@ void setup_mode_start(const node_cfg_t *existing, bool retry_old)
     s_ev = xEventGroupCreate();
     esp_netif_t *ap = esp_netif_create_default_wifi_ap();
     esp_netif_t *sta = esp_netif_create_default_wifi_sta();
+    s_ap_netif = ap;
+    s_sta_netif = sta;
     esp_netif_set_hostname(sta, g_node_id);
 
     wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
