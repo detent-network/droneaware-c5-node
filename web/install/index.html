@@ -270,9 +270,7 @@ let manifest = null, firmware = null, roleFiles = null, busy = false;
  * boards trust. From 0.9.3 a board accepts updates over the link only when
  * they're signed with the same key as the firmware it runs, so installing
  * anything else (unsigned, or signed with the bench test key) would leave the
- * pair unable to update. Made 2026-11-08 on the release machine; printed by
- * `espsecure digest-sbv2-public-key`. Rotating it means reinstalling every
- * board by USB. */
+ * pair unable to update. Rotating it means reinstalling every board by USB. */
 const RELEASE_KEY_DIGEST = "046b3de54d2252d4079ab13ceebae1f9fff7b95eb59e927605e435f220f057af";
 
 /* ---- Page setup ---------------------------------------------------------- */

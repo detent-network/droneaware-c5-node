@@ -10,9 +10,9 @@ leaves the nvs partition (Wi-Fi, node credential, board role) alone. A single
 merged image would fill the gap over nvs with 0xFF and wipe it.
 
 From 0.9.3 the firmware must be signed, but not here: this packages the
-UNSIGNED build, and host/sign_release.py signs it on the release machine,
-where the key lives. An image that is already signed is refused (it would be
-the bench test key), unless --allow-signed, for trying the page on the bench.
+UNSIGNED build, and DroneAware signs it before release. An image that is
+already signed is refused, unless --allow-signed, for trying the page on the
+bench.
 
 Then copy web/install/ to the host as-is (see web/README.md).
 """
@@ -50,7 +50,7 @@ def signature_of(data):
 app_sig = signature_of(app.read_bytes())
 if app_sig and not allow_signed:
     sys.exit(f"{app} is already signed (key {app_sig['key_digest'][:16]}...): package the unsigned build "
-             "and sign it with host/sign_release.py, or pass --allow-signed for a bench test")
+             "or pass --allow-signed for a bench test")
 
 # One version per package, so nobody can install an older build from it.
 dest = out / version
@@ -122,15 +122,15 @@ manifest = {
     "min_flash_mb": 4,
     "flash": args["flash_settings"],
     "files": files,
-    "signature": app_sig,            # None until host/sign_release.py signs the firmware
+    "signature": app_sig,            # None until the firmware is signed
     "boards": boards,
     "roles": roles,
 }
 (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 # What boards read to update themselves over the internet (main/fwupdate.c):
-# flat, so the firmware's small JSON helpers can read it. sign_release.py
-# rewrites it with the signed firmware's size, checksum and key.
+# flat, so the firmware's small JSON helpers can read it. Signing rewrites it
+# with the signed firmware's size, checksum and key.
 app_entry = next(f for f in files if f["part"] == "app")
 ota = {"version": version, "build": build_id, "path": app_entry["path"], "size": app_entry["size"],
        "sha256": app_entry["sha256"], "key_digest": app_sig["key_digest"] if app_sig else "", "enabled": True}
