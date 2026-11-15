@@ -38,50 +38,9 @@ idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" build
 ```
 
-Flash a board over USB (keeps its Wi-Fi, enrollment and role):
-
-```
-idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
-    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" -p /dev/ttyACM0 flash
-```
-
-### Signed updates
-
-Official releases are signed. A board running one accepts a new firmware,
-over the internet or from its partner board, only if it is signed with the
-same key. A build you make yourself is unsigned, so:
-
-- a board running your build won't accept updates over the internet or the
-  link (flash both boards yourself over USB);
-- to go back to official releases, reinstall both boards from the installer
-  page.
-
-## Release (maintainers)
-
-Every pull request is checked by CI: no private keys in the files or the
-history, the host tools compile, the firmware builds with ESP-IDF v6.0.3, and
-the signed image will still fit an update slot.
-
-1. Set `FW_VERSION` in `main/node.h` and merge it. The `c5node-0.` prefix
-   makes the server show a TEST badge and skip health alerts; keep it until
-   1.0.
-2. Run the **Release** workflow (Actions → Release → Run workflow) with the
-   version, e.g. `0.9.5`. It builds, checks that the version matches
-   `main/node.h`, attests the files, and creates a **draft** release holding
-   the unsigned package `c5-beta-install-c5node-<version>.tar.gz` and its
-   SHA-256.
-3. On the release machine, download that package, compare its SHA-256 with
-   the draft's, and sign it with `host/sign_release.py`. The signing keys
-   never go to GitHub.
-4. Upload the `-signed.tar.gz` and its `.sig` to the draft and publish it.
-   Send the same two files to the server.
-
-A package rebuilt for any reason always gets a new name (`-r2`, `-r3`, ...),
-never the name of one already sent. To build a package locally instead, run
-`host/make_web.py` after a build, then
-`cd web && tar czf c5-beta-install-<version>.tar.gz install`.
-
-Hosting notes for the install page are in `web/README.md`.
+Official firmware is built, signed and published by DroneAware, and boards
+accept only firmware signed by DroneAware. To run it, install it from the
+installer page.
 
 ## Layout
 
@@ -90,8 +49,8 @@ Hosting notes for the install page are in `web/README.md`.
 | `main/` | The firmware: capture, two-board link and updates, uplink, setup portal, status light, board table |
 | `components/dns_server/` | Espressif's captive-portal DNS server example (Unlicense OR CC0-1.0), unmodified |
 | `partitions.csv` | Two app slots for updates, plus the 4 KB `role` partition the installer writes |
-| `host/` | Packaging, signing and CI checks (`make_web.py`, `sign_release.py`, `check_release.py`) and bench tools |
-| `.github/workflows/` | CI: checks on every pull request, and the Release workflow |
+| `host/` | Packaging, CI checks and bench tools |
+| `.github/workflows/` | CI: checks and a test build on every pull request |
 | `web/install/` | The browser installer page (Web Serial, esptool-js) |
 
 Signing keys never go in this repository.
