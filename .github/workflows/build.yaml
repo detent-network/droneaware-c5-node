@@ -17,20 +17,19 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Espressif's own image, pinned to the ESP-IDF version the firmware is
-    # tested on. A different IDF can change the image layout or the signing
-    # format, so it moves only on purpose, together with README.md.
-    container: espressif/idf:v6.0.3
-    defaults:
-      run:
-        shell: bash
     steps:
+      # Espressif's ESP-IDF image plus a build doesn't fit next to everything
+      # the runner image preinstalls ("No space left on device", 2026-11-15).
+      # None of these is used here.
+      - name: Make room for the ESP-IDF image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h /
+
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0          # the secret check reads the whole history
-
-      - name: Trust the checkout
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: No private keys in the files or the history
         run: python3 host/check_release.py secrets
@@ -38,27 +37,28 @@ jobs:
       - name: Host tools compile
         run: python3 -m py_compile host/*.py
 
-      - name: Build
+      # Espressif's own image, pinned to the ESP-IDF version the firmware is
+      # tested on. A different IDF can change the image layout or the signing
+      # format, so it moves only on purpose, together with README.md.
+      - name: Build, check and package in ESP-IDF v6.0.3
         run: |
-          . "$IDF_PATH/export.sh"
-          idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
-              -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" build
-
-      - name: Version and update-slot size
-        run: |
-          if [[ -n "$VERSION" ]]; then
-            python3 host/check_release.py build --version "$VERSION"
-          else
-            python3 host/check_release.py build
-          fi
+          docker run --rm -v "$PWD:/project" -w /project -e VERSION espressif/idf:v6.0.3 bash -ec '
+            git config --global --add safe.directory /project
+            idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
+                -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" build
+            if [[ -n "$VERSION" ]]; then
+              python3 host/check_release.py build --version "$VERSION"
+            else
+              python3 host/check_release.py build
+            fi
+            python3 host/make_web.py
+          '
         env:
           VERSION: ${{ inputs.version }}
 
-      # The UNSIGNED package. The signing key never comes to GitHub: the
-      # release machine signs this exact file with host/sign_release.py.
+      # The UNSIGNED package; it is signed outside GitHub before release.
       - name: Package the install page
         run: |
-          python3 host/make_web.py
           V=$(sed -nE 's/^#define FW_VERSION +"([^"]+)".*/\1/p' main/node.h)
           mkdir -p dist
           tar -C web -czf "dist/c5-beta-install-${V}.tar.gz" install
@@ -87,7 +87,6 @@ jobs:
           subject-path: dist/*
 
       # A DRAFT: nobody sees it, and the tag isn't made, until it's published.
-      # The package in it is unsigned; signing adds the files that go live.
       - name: Create draft release
         run: |
           TAG="c5node-${VERSION#c5node-}"
@@ -96,14 +95,6 @@ jobs:
           gh release create "$TAG" dist/* "${FLAGS[@]}"
           {
             gh release view "$TAG" --json body -q .body
-            echo ""
-            echo "## Before publishing"
-            echo ""
-            echo "This draft holds the UNSIGNED build from CI. On the release machine:"
-            echo ""
-            echo '1. Download `c5-beta-install-'"$TAG"'.tar.gz` and check its SHA-256 below.'
-            echo '2. Sign it with `host/sign_release.py`.'
-            echo '3. Upload the `-signed.tar.gz` and its `.sig` to this draft, then publish it.'
             echo ""
             echo "## SHA256 Checksums (unsigned build)"
             echo ""

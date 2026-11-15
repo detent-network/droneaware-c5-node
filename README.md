@@ -38,61 +38,9 @@ idf.py -B build-usb -D SDKCONFIG=sdkconfig.usb \
     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.usb" build
 ```
 
-Official releases are signed, and the firmware checks every update against
-the key that signed it. **An unsigned build doesn't start at all**: ESP-IDF
-stops it at boot, because it could never verify an update. So sign your build
-with a key of your own before flashing it. Make the key once, and keep it
-outside this repository:
-
-```
-python -m espsecure generate-signing-key --version 2 --scheme rsa3072 ~/c5-my-dev-key.pem
-```
-
-Then, after each build, sign it and flash it (keeps the board's Wi-Fi,
-enrollment and role):
-
-```
-python -m espsecure sign-data --version 2 --keyfile ~/c5-my-dev-key.pem \
-    --output build-usb/c5node-signed.bin build-usb/c5node.bin
-python -m esptool --chip esp32c5 -p /dev/ttyACM0 write-flash \
-    0x2000 build-usb/bootloader/bootloader.bin 0x8000 build-usb/partition_table/partition-table.bin \
-    0xf000 build-usb/ota_data_initial.bin 0x20000 build-usb/c5node-signed.bin
-```
-
-(`idf.py flash` writes the unsigned image, which then won't start.)
-
-A board accepts updates over the internet or from its partner board only
-when they are signed with the same key as the firmware it runs. So a board
-running your build won't take official updates, and an official board won't
-take yours: flash both boards of a pair yourself, and reinstall both from the
-installer page to go back to official releases.
-
-## Release (maintainers)
-
-Every pull request is checked by CI: no private keys in the files or the
-history, the host tools compile, the firmware builds with ESP-IDF v6.0.3, and
-the signed image will still fit an update slot.
-
-1. Set `FW_VERSION` in `main/node.h` and merge it. The `c5node-0.` prefix
-   makes the server show a TEST badge and skip health alerts; keep it until
-   1.0.
-2. Run the **Release** workflow (Actions → Release → Run workflow) with the
-   version, e.g. `0.9.5`. It builds, checks that the version matches
-   `main/node.h`, attests the files, and creates a **draft** release holding
-   the unsigned package `c5-beta-install-c5node-<version>.tar.gz` and its
-   SHA-256.
-3. On the release machine, download that package, compare its SHA-256 with
-   the draft's, and sign it with `host/sign_release.py`. The signing keys
-   never go to GitHub.
-4. Upload the `-signed.tar.gz` and its `.sig` to the draft and publish it.
-   Send the same two files to the server.
-
-A package rebuilt for any reason always gets a new name (`-r2`, `-r3`, ...),
-never the name of one already sent. To build a package locally instead, run
-`host/make_web.py` after a build, then
-`cd web && tar czf c5-beta-install-<version>.tar.gz install`.
-
-Hosting notes for the install page are in `web/README.md`.
+Official firmware is built, signed and published by DroneAware, and boards
+accept only firmware signed by DroneAware. To run it, install it from the
+installer page.
 
 ## Layout
 
@@ -101,8 +49,8 @@ Hosting notes for the install page are in `web/README.md`.
 | `main/` | The firmware: capture, two-board link and updates, uplink, setup portal, status light, board table |
 | `components/dns_server/` | Espressif's captive-portal DNS server example (Unlicense OR CC0-1.0), unmodified |
 | `partitions.csv` | Two app slots for updates, plus the 4 KB `role` partition the installer writes |
-| `host/` | Packaging, signing and CI checks (`make_web.py`, `sign_release.py`, `check_release.py`) and bench tools |
-| `.github/workflows/` | CI: checks on every pull request, and the Release workflow |
+| `host/` | Packaging, CI checks and bench tools |
+| `.github/workflows/` | CI: checks and a test build on every pull request |
 | `web/install/` | The browser installer page (Web Serial, esptool-js) |
 
 Signing keys never go in this repository.
