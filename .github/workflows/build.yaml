@@ -82,7 +82,11 @@ jobs:
           name: c5-package
           path: dist
 
+      # GitHub keeps build attestations only for public repositories on this
+      # plan ("Feature not available", 2026-11-15), so this runs once the
+      # repository is public and is skipped while it is private.
       - uses: actions/attest@v4
+        if: ${{ !github.event.repository.private }}
         with:
           subject-path: dist/*
 
