@@ -4,12 +4,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DroneAware node setup</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--fg:#14181f;--muted:#5c6573;--line:#d8dde4;--accent:#1f6feb;--ok:#1a7f37;--bad:#c62828}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e8ebf0;--muted:#9aa3af;--line:#2c313a;--accent:#4c8dff;--ok:#3fb950;--bad:#ff6b6b}}
+/* DroneAware brand colours (droneaware.io). Emerald is for the logo and "ok" only. */
+:root{--bg:#E8EDF5;--card:#fff;--fg:#0D1B2A;--muted:#3D5A80;--line:#B8CCE4;--accent:#0077AA;--on:#fff;--logo:#0b1c3e;--ok:#0f8f63;--bad:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#070F1E;--card:#0B1C3E;--fg:#e2e8f0;--muted:#94a3b8;--line:#1e3a6e;--accent:#00E5FF;--on:#070F1E;--logo:#fff;--ok:#10b981;--bad:#f87171}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,system-ui,Segoe UI,Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 main{max-width:440px;margin:0 auto;padding:20px 16px 40px}
+.logo{display:block;height:36px;width:180px;margin:0 0 14px -12px;color:var(--logo)}
 h1{font-size:1.35rem;margin:0 0 4px}
+.foot{color:var(--muted);font-size:.8rem;text-align:center;margin:24px 0 0}
 .sub{color:var(--muted);margin:0 0 18px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
 label{display:block;font-weight:600;margin:14px 0 6px}
@@ -20,7 +23,7 @@ textarea{min-height:72px;resize:vertical;word-break:break-all}
 .row select{flex:1}
 .link{background:none;border:0;color:var(--accent);font:inherit;padding:6px 0;cursor:pointer}
 .hint{color:var(--muted);font-size:.875rem;margin-top:6px}
-button.go{width:100%;margin-top:18px;padding:12px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:inherit;font-weight:600}
+button.go{width:100%;margin-top:18px;padding:12px;border:0;border-radius:9px;background:var(--accent);color:var(--on);font:inherit;font-weight:700}
 button.go:disabled{opacity:.55}
 details{margin-top:16px;border:1px solid var(--line);border-radius:8px;padding:10px}
 summary{cursor:pointer;font-weight:600}
@@ -41,6 +44,7 @@ pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;max-height:
 .srow .nm{overflow-wrap:anywhere}
 </style>
 </head><body><main>
+<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 60" role="img" aria-label="DroneAware"><g transform="matrix(.16 0 0 .16 11.6 13.7)" fill="none" stroke="#10b981" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><path d="M163.2 135.3 130 203.5 96 113.5 0 83.5 72.8 50.1 127.4 25.1 182 0 148 57.5 213 33 188.1 84.2Z"/><path d="M96 113.5 148 57.5"/></g><g fill="currentColor"><path d="m62.695 42h9.975c3.885 0 6.335-.91 8.085-2.975 1.995-2.38 3.08-5.81 3.08-9.8 0-3.955-1.085-7.385-3.08-9.8-1.75-2.065-4.165-2.94-8.085-2.94h-9.975zm5.25-4.375V20.86h4.725c3.955 0 5.915 2.765 5.915 8.4 0 5.6-1.96 8.365-5.915 8.365z"/><path id="r" d="M86.225 23.1V42h4.9V31.955c0-2.87 1.435-4.305 4.305-4.305 .525 0 .875 .035 1.54 .14v-4.97c-.28-.035-.385-.035-.595-.035-2.24 0-4.165 1.47-5.25 4.025V23.1Z"/><path id="o" d="m106.885 22.785c-5.775 0-9.309 3.815-9.309 10.01 0 6.23 3.534 10.01 9.344 10.01 5.775 0 9.345-3.78 9.345-9.87 0-6.405-3.465-10.15-9.38-10.15zm0.035 3.955c2.695 0 4.445 2.415 4.445 6.125 0 3.535-1.82 5.985-4.445 5.985-2.66 0-4.445-2.415-4.445-6.055 0-3.64 1.785-6.055 4.445-6.055z"/><path d="M118.69 23.1V42h4.9V30.66c0-2.24 1.54-3.71 3.955-3.71 2.1 0 3.15 1.155 3.15 3.395V42h4.9V29.33c0-4.2-2.275-6.545-6.335-6.545-2.555 0-4.27 .91-5.67 3.045V23.1Z"/><path id="e" d="m154.96 34.09c0.035-.42 .035-.595 .035-.84 0-1.89-.28-3.64-.735-4.97-1.26-3.43-4.305-5.495-8.12-5.495-5.425 0-8.75 3.92-8.75 10.255 0 6.055 3.29 9.765 8.645 9.765 4.235 0 7.665-2.38 8.75-6.125h-4.83c-.595 1.505-1.96 2.38-3.745 2.38-1.4 0-2.52-.595-3.22-1.645-.455-.7-.63-1.54-.7-3.325zm-12.6-3.255c0.315-2.905 1.54-4.305 3.71-4.305 2.24 0 3.57 1.505 3.815 4.305z"/><path d="m172.365 36.855 1.68 5.145h5.39l-8.82-25.515h-5.81L155.74 42h5.355l1.715-5.145zm-1.435-4.375h-6.65l3.325-9.975z"/><path d="m199.395 42 5.355-18.9h-5.075l-2.87 13.23-2.835-13.23h-4.9l-2.87 13.23-3.01-13.23h-5.075l5.32 18.9h5.04l3.01-13.335 2.835 13.335z"/><path d="m221.98 41.405c-.84-.805-1.12-1.365-1.12-2.31v-10.5c0-3.85-2.625-5.81-7.735-5.81-5.11 0-7.77 2.17-8.085 6.545h4.725c0.245-1.96 1.05-2.59 3.465-2.59 1.89 0 2.835 .63 2.835 1.89 0 .63-.315 1.155-.84 1.47-.665 .35-.665 .35-3.08 .735l-1.96 .35c-3.745 .63-5.565 2.555-5.565 5.95 0 3.395 2.275 5.67 5.74 5.67 2.1 0 3.99-.875 5.74-2.695 0 .98 .105 1.33 .56 1.89h5.32zm-5.915-7c0 2.835-1.4 4.445-3.885 4.445-1.645 0-2.66-.875-2.66-2.275 0-1.47 .77-2.17 2.8-2.59l1.68-.315c1.295-.245 1.505-.315 2.065-.595z"/><use href="#r" x="137.83"/><use href="#e" x="97.735"/></g><g fill="#10b981"><path d="m260.055 36.89h-5.25V42h5.25z"/><path d="m268.29 23.1h-4.9V42h4.9zm0-6.615h-4.9v4.375h4.9z"/><use href="#o" x="173.175" fill="#10b981"/></g></svg>
 <h1 id="title">Set up your DroneAware node</h1>
 <p class="sub" id="subtitle">Node <span class="id" id="nodeid">…</span>. It's named automatically; you can rename it in My Nodes.</p>
 
@@ -79,6 +83,7 @@ pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;max-height:
 </div>
 
 <p class="hint" id="footnote">You'll set the node's location in My Nodes after it's enrolled.</p>
+<p class="foot">DroneAware Network™<br>© 2026 DroneAware, LLC. All rights reserved.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
