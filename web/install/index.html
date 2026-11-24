@@ -5,30 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>DroneAware C5 Installer</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cg%20transform%3D%22translate%283%203.4%29%20scale%28.0845%29%22%20fill%3D%22none%22%20stroke%3D%22%2310b981%22%20stroke-width%3D%2220%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M163.2%20135.3%20130%20203.5%2096%20113.5%200%2083.5%2072.8%2050.1%20127.4%2025.1%20182%200%20148%2057.5%20213%2033%20188.1%2084.2Z%22/%3E%3Cpath%20d%3D%22M96%20113.5%20148%2057.5%22/%3E%3C/g%3E%3C/svg%3E">
 <style>
+/* DroneAware brand colours (droneaware.io). Emerald is for the logo and "ok" only. */
 :root {
-  --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5b6470; --line: #dde1e6;
-  --accent: #1f6feb; --accent-text: #ffffff; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
-  --soft: #eef3fb; --code: #f0f2f5;
+  --bg: #E8EDF5; --card: #ffffff; --text: #0D1B2A; --muted: #3D5A80; --line: #B8CCE4;
+  --accent: #0077AA; --accent-text: #ffffff; --ok: #0f8f63; --warn: #9a6700; --bad: #cf222e;
+  --soft: #dbe6f3; --code: #dde5f0;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1216; --card: #171b21; --text: #e6e9ed; --muted: #9aa4af; --line: #2b323b;
-    --accent: #4c8dff; --accent-text: #0b0d10; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
-    --soft: #1b2533; --code: #202630;
+  --bg: #070F1E; --card: #0B1C3E; --text: #e2e8f0; --muted: #94a3b8; --line: #1e3a6e;
+  --accent: #00E5FF; --accent-text: #070F1E; --ok: #10b981; --warn: #fb923c; --bad: #f87171;
+  --soft: #12295a; --code: #0d1830;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0f1216; --card: #171b21; --text: #e6e9ed; --muted: #9aa4af; --line: #2b323b;
-  --accent: #4c8dff; --accent-text: #0b0d10; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
-  --soft: #1b2533; --code: #202630;
+  --bg: #070F1E; --card: #0B1C3E; --text: #e2e8f0; --muted: #94a3b8; --line: #1e3a6e;
+  --accent: #00E5FF; --accent-text: #070F1E; --ok: #10b981; --warn: #fb923c; --bad: #f87171;
+  --soft: #12295a; --code: #0d1830;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
+.topbar { height: 64px; background: #070F1E; border-bottom: 1px solid #0B1C3E; display: flex; align-items: center; padding: 0 12px; }
+.topbar .logo { display: block; height: 36px; width: 180px; color: #fff; }
+.foot { color: var(--muted); font-size: .8rem; text-align: center; margin: 32px 0 0; }
 main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
 h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 4px; }
 h2 { font-size: 1.15rem; margin: 0 0 12px; }
@@ -52,7 +56,7 @@ code, kbd { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .role input { margin-right: 8px; }
 .role strong { font-size: 1.05rem; }
 .role span { display: block; color: var(--muted); font-size: .92rem; margin-top: 4px; }
-button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 20px; cursor: pointer;
+button { font: inherit; font-weight: 700; border: 0; border-radius: 9px; padding: 12px 20px; cursor: pointer;
   background: var(--accent); color: var(--accent-text); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
@@ -97,6 +101,7 @@ a { color: var(--accent); }
 </style>
 </head>
 <body>
+<header class="topbar"><a href="https://droneaware.io/" aria-label="DroneAware home"><svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 60" role="img" aria-label="DroneAware"><g transform="matrix(.16 0 0 .16 11.6 13.7)" fill="none" stroke="#10b981" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><path d="M163.2 135.3 130 203.5 96 113.5 0 83.5 72.8 50.1 127.4 25.1 182 0 148 57.5 213 33 188.1 84.2Z"/><path d="M96 113.5 148 57.5"/></g><g fill="currentColor"><path d="m62.695 42h9.975c3.885 0 6.335-.91 8.085-2.975 1.995-2.38 3.08-5.81 3.08-9.8 0-3.955-1.085-7.385-3.08-9.8-1.75-2.065-4.165-2.94-8.085-2.94h-9.975zm5.25-4.375V20.86h4.725c3.955 0 5.915 2.765 5.915 8.4 0 5.6-1.96 8.365-5.915 8.365z"/><path id="r" d="M86.225 23.1V42h4.9V31.955c0-2.87 1.435-4.305 4.305-4.305 .525 0 .875 .035 1.54 .14v-4.97c-.28-.035-.385-.035-.595-.035-2.24 0-4.165 1.47-5.25 4.025V23.1Z"/><path id="o" d="m106.885 22.785c-5.775 0-9.309 3.815-9.309 10.01 0 6.23 3.534 10.01 9.344 10.01 5.775 0 9.345-3.78 9.345-9.87 0-6.405-3.465-10.15-9.38-10.15zm0.035 3.955c2.695 0 4.445 2.415 4.445 6.125 0 3.535-1.82 5.985-4.445 5.985-2.66 0-4.445-2.415-4.445-6.055 0-3.64 1.785-6.055 4.445-6.055z"/><path d="M118.69 23.1V42h4.9V30.66c0-2.24 1.54-3.71 3.955-3.71 2.1 0 3.15 1.155 3.15 3.395V42h4.9V29.33c0-4.2-2.275-6.545-6.335-6.545-2.555 0-4.27 .91-5.67 3.045V23.1Z"/><path id="e" d="m154.96 34.09c0.035-.42 .035-.595 .035-.84 0-1.89-.28-3.64-.735-4.97-1.26-3.43-4.305-5.495-8.12-5.495-5.425 0-8.75 3.92-8.75 10.255 0 6.055 3.29 9.765 8.645 9.765 4.235 0 7.665-2.38 8.75-6.125h-4.83c-.595 1.505-1.96 2.38-3.745 2.38-1.4 0-2.52-.595-3.22-1.645-.455-.7-.63-1.54-.7-3.325zm-12.6-3.255c0.315-2.905 1.54-4.305 3.71-4.305 2.24 0 3.57 1.505 3.815 4.305z"/><path d="m172.365 36.855 1.68 5.145h5.39l-8.82-25.515h-5.81L155.74 42h5.355l1.715-5.145zm-1.435-4.375h-6.65l3.325-9.975z"/><path d="m199.395 42 5.355-18.9h-5.075l-2.87 13.23-2.835-13.23h-4.9l-2.87 13.23-3.01-13.23h-5.075l5.32 18.9h5.04l3.01-13.335 2.835 13.335z"/><path d="m221.98 41.405c-.84-.805-1.12-1.365-1.12-2.31v-10.5c0-3.85-2.625-5.81-7.735-5.81-5.11 0-7.77 2.17-8.085 6.545h4.725c0.245-1.96 1.05-2.59 3.465-2.59 1.89 0 2.835 .63 2.835 1.89 0 .63-.315 1.155-.84 1.47-.665 .35-.665 .35-3.08 .735l-1.96 .35c-3.745 .63-5.565 2.555-5.565 5.95 0 3.395 2.275 5.67 5.74 5.67 2.1 0 3.99-.875 5.74-2.695 0 .98 .105 1.33 .56 1.89h5.32zm-5.915-7c0 2.835-1.4 4.445-3.885 4.445-1.645 0-2.66-.875-2.66-2.275 0-1.47 .77-2.17 2.8-2.59l1.68-.315c1.295-.245 1.505-.315 2.065-.595z"/><use href="#r" x="137.83"/><use href="#e" x="97.735"/></g><g fill="#10b981"><path d="m260.055 36.89h-5.25V42h5.25z"/><path d="m268.29 23.1h-4.9V42h4.9zm0-6.615h-4.9v4.375h4.9z"/><use href="#o" x="173.175" fill="#10b981"/></g></svg></a></header>
 <main>
   <h1>Install the DroneAware ESP32-C5 node</h1>
   <p class="sub">Beta firmware for testers. <span class="badge" id="ver">Loading firmware details…</span></p>
@@ -255,6 +260,7 @@ a { color: var(--accent); }
     <h3>Updating later</h3>
     <p>Come back to this page and install board A again; your Wi-Fi and enrollment stay. Board B updates itself from board A within about two minutes of being powered on, and stops listening for Wi-Fi drones for about a minute while it does.</p>
   </div>
+  <p class="foot">DroneAware Network™<br>© 2026 DroneAware, LLC. All rights reserved.</p>
 </main>
 
 <script type="module">
