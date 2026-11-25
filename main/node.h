@@ -7,7 +7,7 @@
 
 /* The server keys on this: "c5node-0." gets the TEST badge and no health
  * alerts; 1.0 turns both off. Keep the prefix stable. */
-#define FW_VERSION   "c5node-0.9.6"
+#define FW_VERSION   "c5node-0.9.7"
 
 /* Version of the feeder agreement text embedded in agreement.txt (copied
  * verbatim from install.sh's show_terms; keep the two in sync). */
@@ -163,6 +163,8 @@ void link_print_status(void);
 void link_send_led(bool on);                /* board A: tell the partner */
 void link_ota_start(void);                  /* board A: copy this firmware to the partner */
 bool link_ota_busy(void);
+bool uplink_batch_park(void);      /* lend the upload buffer's memory to a firmware download */
+void uplink_batch_unpark(void);
 const char *fw_slot(void);                  /* "ota_0" / "ota_1" */
 const char *fw_build(void);                 /* 8 hex digits identifying the build */
 

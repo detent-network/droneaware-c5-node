@@ -59,7 +59,7 @@
 #define CHECK_EVERY_US   (6LL * 3600 * 1000000)     /* plus up to 30 minutes of jitter */
 #define RETRY_FAIL_US    (30LL * 60 * 1000000)      /* after a download that failed */
 #define TRIAL_US         (10LL * 60 * 1000000)
-#define CHUNK            4096
+#define CHUNK            2048
 
 static const char *FW_HOSTS[2] = { FW_PRIMARY, FW_FALLBACK };
 
@@ -189,6 +189,75 @@ static bool read_release(const char *base, release_t *r)
 
 /* Stream the image into the spare slot, hashing as it goes. On success the
  * slot is checked (including the signature) and set to boot next. */
+/* Why the last download stopped, for fw_update: how far it got and the
+ * error, so My Nodes shows more than "the download stopped". */
+static char s_stop[72];
+
+/* One piece of the file, bytes [off, off+len), on a connection of its own.
+ * Adds what arrived to *done, hashed and written, even when it stops early:
+ * the next piece carries on from there. Returns NULL, or why it can't go on
+ * at all; an early stop returns NULL with *done < len. */
+static const char *fetch_piece(const char *url, long off, long len, uint8_t *buf,
+                               psa_hash_operation_t *hash, esp_ota_handle_t oh, long *done)
+{
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = 15000,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .user_agent = "DroneAware-C5/" FW_VERSION,
+        .buffer_size = 2048,
+    };
+    char range[48];
+    const char *fail = NULL;
+    *done = 0;
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) { snprintf(s_stop, sizeof s_stop, "out of memory at %ld", off); return NULL; }
+    snprintf(range, sizeof range, "bytes=%ld-%ld", off, off + len - 1);
+    esp_http_client_set_header(c, "Range", range);
+    if (esp_http_client_open(c, 0) != ESP_OK || esp_http_client_fetch_headers(c) < 0) {
+        int code = 0, flags = 0;
+        esp_err_t e = esp_http_client_get_and_clear_last_tls_error(c, &code, &flags);
+        snprintf(s_stop, sizeof s_stop, "couldn't connect at %ld (0x%x, -0x%04x)", off, (unsigned)e, (unsigned)-code);
+        goto out;
+    }
+    int st = esp_http_client_get_status_code(c);
+    /* 206 is the piece. A host that ignores Range answers 200 with the whole
+     * file, which is only usable from the start. */
+    if (st != 206 && !(st == 200 && off == 0)) {
+        fail = st == 404 ? "the firmware file isn't there" : "the firmware host refused the download";
+        goto out;
+    }
+    while (*done < len) {
+        int n = esp_http_client_read(c, (char *)buf, len - *done < CHUNK ? len - *done : CHUNK);
+        if (n <= 0) {
+            int code = 0, flags = 0;
+            esp_http_client_get_and_clear_last_tls_error(c, &code, &flags);
+            snprintf(s_stop, sizeof s_stop, "stopped at %ld (read %d, -0x%04x, %lu free)", off + *done, n,
+                     (unsigned)-code, (unsigned long)esp_get_free_heap_size());
+            break;
+        }
+        psa_hash_update(hash, buf, n);
+        if (esp_ota_write(oh, buf, n) != ESP_OK) { fail = "couldn't write the spare slot"; break; }
+        *done += n;
+    }
+out:
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    return fail;
+}
+
+/* The file comes in pieces, each on a new connection. A TLS server sends
+ * small records at the start of a connection and full 16 KB ones later
+ * (through Cloudflare: from about 222 KB in), and this board can't spare the
+ * 16.7 KB a full record takes to receive: on 0.9.5 every download from the
+ * production hosts stopped there (2026-11-24, "alloc(16749 bytes) failed").
+ * A piece of 128 KB never gets that far. If a piece stops anyway, the next
+ * ones are half the size, and the upload buffer's memory is lent to the
+ * download until it ends. */
+#define PIECE_MAX   (128 * 1024)
+#define PIECE_MIN   (16 * 1024)
+#define MAX_STOPS   6
+
 static const char *download(const char *base, const release_t *r)
 {
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
@@ -197,41 +266,35 @@ static const char *download(const char *base, const release_t *r)
 
     char url[192];
     snprintf(url, sizeof url, "%s/%s", base, r->path);
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .timeout_ms = 15000,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .user_agent = "DroneAware-C5/" FW_VERSION,
-        .buffer_size = 2048,
-    };
-    esp_http_client_handle_t c = esp_http_client_init(&cfg);
     uint8_t *buf = malloc(CHUNK);
     psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
     esp_ota_handle_t oh = 0;
-    bool begun = false;
+    bool begun = false, parked = false;
     const char *fail = NULL;
-    long got = 0;
+    long got = 0, piece = PIECE_MAX;
+    int stops = 0, pieces = 0;
+    s_stop[0] = 0;
 
-    if (!c || !buf) { fail = "out of memory"; goto out; }
+    if (!buf) { fail = "out of memory"; goto out; }
     if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&hash, PSA_ALG_SHA_256) != PSA_SUCCESS) {
         fail = "couldn't start the checksum";
         goto out;
     }
-    if (esp_http_client_open(c, 0) != ESP_OK || esp_http_client_fetch_headers(c) < 0) {
-        fail = "couldn't reach the firmware host";
-        goto out;
-    }
-    if (esp_http_client_get_status_code(c) != 200) { fail = "the firmware file isn't there"; goto out; }
     if (esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &oh) != ESP_OK) { fail = "couldn't prepare the spare slot"; goto out; }
     begun = true;
     int64_t t0 = esp_timer_get_time();
     while (got < r->size) {
-        int n = esp_http_client_read(c, (char *)buf, CHUNK);
-        if (n <= 0) { fail = "the download stopped"; goto out; }
-        if (got + n > r->size) { fail = "the file is bigger than ota.json says"; goto out; }
-        psa_hash_update(&hash, buf, n);
-        if (esp_ota_write(oh, buf, n) != ESP_OK) { fail = "couldn't write the spare slot"; goto out; }
-        got += n;
+        long want = r->size - got < piece ? r->size - got : piece, done = 0;
+        fail = fetch_piece(url, got, want, buf, &hash, oh, &done);
+        got += done;
+        pieces++;
+        if (fail) goto out;
+        if (done == want) continue;
+        ESP_LOGW(TAG, "update: %s; %d of %d tries left", s_stop, MAX_STOPS - stops - 1, MAX_STOPS);
+        if (++stops >= MAX_STOPS) { fail = s_stop; goto out; }
+        if (piece > PIECE_MIN) piece /= 2;
+        if (!parked) parked = uplink_batch_park();
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
     uint8_t d[32];
     size_t dl;
@@ -244,15 +307,13 @@ static const char *download(const char *base, const release_t *r)
     if (e == ESP_ERR_OTA_VALIDATE_FAILED) { fail = "the firmware's signature or image check failed"; goto out; }
     if (e != ESP_OK) { fail = "couldn't finish writing the firmware"; goto out; }
     if (esp_ota_set_boot_partition(slot) != ESP_OK) { fail = "couldn't switch to the new slot"; goto out; }
-    ESP_LOGI(TAG, "update: %ld bytes in %.1f s into %s, checked", got, (esp_timer_get_time() - t0) / 1e6, slot->label);
+    ESP_LOGI(TAG, "update: %ld bytes in %.1f s into %s, in %d pieces (%d stops), checked", got,
+             (esp_timer_get_time() - t0) / 1e6, slot->label, pieces, stops);
 out:
     if (begun) esp_ota_abort(oh);
     psa_hash_abort(&hash);
     free(buf);
-    if (c) {
-        esp_http_client_close(c);
-        esp_http_client_cleanup(c);
-    }
+    if (parked && fail) uplink_batch_unpark();       /* on success the board restarts */
     return fail;
 }
 
@@ -395,7 +456,7 @@ void fwupdate_run(void)
     }
     nvs_put("otatry", NULL);
     capture_run();
-    char why[96];
+    char why[112];
     snprintf(why, sizeof why, "%.20s failed: %s", short_ver(r.version), fail);
     set_state("%s", why);
     ESP_LOGE(TAG, "update: %s", why);
