@@ -356,6 +356,31 @@ static int event_json(char *o, size_t cap, const evt_hdr_t *h, const uint8_t *d)
         h->rssi, txp, a, h->len, b, STRAT[h->strat], phy);
 }
 
+/* The firmware download borrows this buffer's memory when it is short (see
+ * fwupdate.c). Only while no batch is waiting to be sent, and only from the
+ * uplink task, which is the one that fills it. */
+bool uplink_batch_park(void)
+{
+    if (!s_batch || s_batch_n) return false;
+    free(s_batch);
+    s_batch = NULL;
+    return true;
+}
+
+void uplink_batch_unpark(void)
+{
+    if (s_batch) return;
+    s_batch = malloc(BATCH_HEAD + BATCH_BYTES);
+    s_batch_len = 0;
+    s_batch_n = 0;
+    if (!s_batch) {
+        /* Without it nothing can be uploaded; a restart takes it first again. */
+        ESP_LOGE(TAG, "couldn't take the upload buffer back; restarting");
+        vTaskDelay(pdMS_TO_TICKS(300));
+        esp_restart();
+    }
+}
+
 static bool build_batch(int max)
 {
     static char ev[EVENT_MAX];
@@ -812,7 +837,8 @@ void uplink_start(const node_cfg_t *cfg, const link_cfg_t *link)
     s_cfg = *cfg;
     s_link = *link;
     s_net = xEventGroupCreate();
-    /* Taken once, before Wi-Fi and TLS split the heap up, and never freed. */
+    /* Taken once, before Wi-Fi and TLS split the heap up. Only a firmware
+     * download that is short of memory gives it up for a while. */
     s_batch = malloc(BATCH_HEAD + BATCH_BYTES);
     if (!s_batch) ESP_LOGE(TAG, "no memory for the upload buffer; events can't be sent");
     snprintf(s_boot_id, sizeof s_boot_id, "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
