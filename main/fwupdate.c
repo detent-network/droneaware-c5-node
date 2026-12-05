@@ -119,6 +119,44 @@ static void nvs_put(const char *key, const char *val)
     nvs_close(h);
 }
 
+/* Builds this board installed and had to give up on, newest first, as
+ * "aaaaaaaa,bbbbbbbb,...": the last BAD_MAX. One name used to be kept, so a
+ * second bad build made the board forget the first (bench, 2026-11-08). */
+#define BAD_MAX 4
+
+static bool bad_has(const char *build)
+{
+    char list[BAD_MAX * 9 + 4];
+    nvs_str("otabad", list, sizeof list);
+    size_t n = strlen(build);
+    for (const char *p = list; n && *p; ) {
+        const char *e = strchr(p, ',');
+        size_t l = e ? (size_t)(e - p) : strlen(p);
+        if (l == n && !strncmp(p, build, n)) return true;
+        if (!e) break;
+        p = e + 1;
+    }
+    return false;
+}
+
+static void bad_add(const char *build)
+{
+    if (!build[0] || bad_has(build)) return;
+    char old[BAD_MAX * 9 + 4], list[BAD_MAX * 9 + 4];
+    nvs_str("otabad", old, sizeof old);
+    int kept = 1;
+    strlcpy(list, build, sizeof list);
+    for (char *p = old; *p && kept < BAD_MAX; kept++) {
+        char *e = strchr(p, ',');
+        if (e) *e = 0;
+        strlcat(list, ",", sizeof list);
+        strlcat(list, p, sizeof list);
+        if (!e) break;
+        p = e + 1;
+    }
+    nvs_put("otabad", list);
+}
+
 /* The fingerprint of the key that signed the running firmware: SHA-256 of the
  * key fields of the first signature block, after the image at a 4 KB boundary.
  * The same number the install page and ota.json carry. */
@@ -323,13 +361,13 @@ void fwupdate_init(void)
 {
     s_next_check = esp_timer_get_time() + FIRST_CHECK_US + esp_random() % (2 * 60 * 1000000);
     /* An update was installed and this isn't it: the new firmware never got
-     * as far as keeping itself (it crashed, and the bootloader brought this
-     * one back). Don't fetch that build again. */
+     * as far as keeping itself (it crashed, or never reached the server, and
+     * this one came back). Don't fetch that build again. */
     char tried[12];
     nvs_str("otatry", tried, sizeof tried);
     if (tried[0] && strcmp(tried, fw_build())) {
-        ESP_LOGE(TAG, "update to build %s didn't start; staying on %s and not trying it again", tried, FW_VERSION);
-        nvs_put("otabad", tried);
+        ESP_LOGE(TAG, "update to build %s was rolled back; staying on %s and not trying it again", tried, FW_VERSION);
+        bad_add(tried);
         nvs_put("otatry", NULL);
         set_state("rolled back from build %s", tried);
     }
@@ -359,7 +397,7 @@ void fwupdate_tick(void)
 {
     if (!s_trial_until || esp_timer_get_time() < s_trial_until) return;
     /* Remember the build that failed, so the old firmware doesn't fetch it again. */
-    nvs_put("otabad", fw_build());
+    bad_add(fw_build());
     ESP_LOGE(TAG, "%s never reached the server; going back to the previous firmware", FW_VERSION);
     vTaskDelay(pdMS_TO_TICKS(200));
     esp_ota_mark_app_invalid_rollback_and_reboot();
@@ -406,12 +444,11 @@ void fwupdate_run(void)
 {
     s_next_check = esp_timer_get_time() + CHECK_EVERY_US + esp_random() % (30 * 60 * 1000000LL);
 
-    char mine[65], bad[12];
+    char mine[65];
     if (!running_key_digest(mine)) {
         set_state("%s", "off: this firmware isn't signed");
         return;
     }
-    nvs_str("otabad", bad, sizeof bad);
 
     /* Free the upload connection's memory for this; the next upload reconnects. */
     api_close();
@@ -435,7 +472,7 @@ void fwupdate_run(void)
         return;
     }
     if (!newer) { set_state("up to date (%s)", short_ver(FW_VERSION)); return; }
-    if (!strcmp(r.build, bad)) { set_state("skipping %s: it failed on this board", short_ver(r.version)); return; }
+    if (bad_has(r.build)) { set_state("skipping %s: it failed on this board", short_ver(r.version)); return; }
     if (strcmp(r.key_digest, mine)) {
         set_state("skipping %s: signed with a different key", short_ver(r.version));
         ESP_LOGW(TAG, "update: %s is signed with key %.16s..., this firmware with %.16s...; not installing",

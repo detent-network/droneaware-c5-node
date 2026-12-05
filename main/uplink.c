@@ -539,7 +539,7 @@ static void send_heartbeats(void)
     bool linked = s_link.role == LINK_A;
     bool wifi_ok = true;
     const char *wifi_fault = NULL;
-    char model[80];
+    char model[80], partner[96] = "";
     strlcpy(model, g_model, sizeof model);
     if (linked) {
         link_status_t ps;
@@ -549,6 +549,10 @@ static void send_heartbeats(void)
         wifi_live = wifi_ok && ps.mgmt > s_partner_mgmt_prev;
         if (heard) s_partner_mgmt_prev = ps.mgmt;
         if (!wifi_ok) wifi_fault = heard ? "partner board stopped responding" : "partner board not connected";
+        /* What board B runs, so the server can see an update reached both. */
+        if (heard) snprintf(partner, sizeof partner, ",\"partner_fw_version\":\"%.24s\",\"partner_build\":\"%.8s\"",
+                            ps.fw, ps.build);
+        else strlcpy(partner, ",\"partner_fw_version\":null,\"partner_build\":null", sizeof partner);
         strlcat(model, " x2", sizeof model);
     }
 
@@ -593,9 +597,9 @@ static void send_heartbeats(void)
      * it shares one with BLE and the uplink. */
     snprintf(body, sizeof body,
              "{%s,\"ble_ok\":%s,\"ble_adapter\":\"esp32c5\",\"ble_scanning\":%s,"
-             "\"wifi_ok\":%s,\"wifi_adapter\":\"esp32c5\",\"scanning\":%s,\"scan_mode\":\"%s\"%s}",
+             "\"wifi_ok\":%s,\"wifi_adapter\":\"esp32c5\",\"scanning\":%s,\"scan_mode\":\"%s\"%s%s}",
              common, ble_ok ? "true" : "false", ble_live ? "true" : "false", wifi_ok ? "true" : "false",
-             wifi_live ? "true" : "false", linked ? "sweep" : "dwell", fault);
+             wifi_live ? "true" : "false", linked ? "sweep" : "dwell", fault, partner);
     int64_t t0 = esp_timer_get_time();
     int st = api_post("/node/heartbeat", body, s_cfg.cred, resp, sizeof resp, false);
     s_last_hb_status = st;
