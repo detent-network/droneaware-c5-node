@@ -14,8 +14,10 @@ link to its `index.html`. Nothing runs on the server.
   `Cache-Control: no-cache` (the page also asks for the manifest uncached).
   Versioned firmware folders can be cached forever.
 - **Board updates (0.9.3 on):** board A reads `firmware/ota.json` and then
-  downloads the firmware file it names, from `https://droneaware.io/c5-beta/firmware/`
-  and, if that doesn't answer, `https://detent.network/c5-beta/firmware/`. Serve
+  downloads the firmware file it names, from `https://droneaware.io/c5/firmware/`
+  and, if that doesn't answer, `https://detent.network/c5/firmware/`. Boards from
+  before 1.0 look in `/c5-beta/firmware/` instead: keep that folder online,
+  frozen at 1.0, so they update to 1.0 and then use the new address. Serve
   the same `install/` folder on both. `ota.json` with `"enabled": false` keeps a
   release on the page without sending it to boards.
 - **Signed firmware only:** the page refuses firmware that isn't signed with
@@ -23,8 +25,6 @@ link to its `index.html`. Nothing runs on the server.
   link.
 - **Types:** `.js` as `text/javascript` (it's an ES module), `.bin` as
   `application/octet-stream`, `.json` as `application/json`.
-- **Not indexed:** the page has `<meta name="robots" content="noindex">`.
-  Anyone with the link can still open it and download the firmware.
 
 `install/vendor/esptool-js-0.7.0.js` is Espressif's esptool-js 0.7.0
 `bundle.js` from npm, unmodified (Apache-2.0, license alongside). npm sha512
