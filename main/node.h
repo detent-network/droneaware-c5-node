@@ -5,9 +5,9 @@
 #include <stdint.h>
 #include "esp_err.h"
 
-/* The server keys on this: "c5node-0." gets the TEST badge and no health
- * alerts; 1.0 turns both off. Keep the prefix stable. */
-#define FW_VERSION   "c5node-0.9.8"
+/* The server keys on this: "c5node-0." was the beta (TEST badge, no health
+ * alerts); from "c5node-1." a node is a full member. Keep the prefix stable. */
+#define FW_VERSION   "c5node-1.0.0"
 
 /* Version of the feeder agreement text embedded in agreement.txt (copied
  * verbatim from install.sh's show_terms; keep the two in sync). */
@@ -19,9 +19,11 @@
  * while the server stayed healthy. */
 #define API_PRIMARY  "https://api.droneaware.io/api"
 #define API_FALLBACK "https://detent.network/api"
-/* Where board A looks for firmware updates: the install page's folder. */
-#define FW_PRIMARY   "https://droneaware.io/c5-beta/firmware"
-#define FW_FALLBACK  "https://detent.network/c5-beta/firmware"
+/* Where board A looks for firmware updates: the install page's folder.
+ * Until 1.0 this was /c5-beta/firmware, which stays online frozen at 1.0, so
+ * a beta board updates to 1.0 from there and then looks here. */
+#define FW_PRIMARY   "https://droneaware.io/c5/firmware"
+#define FW_FALLBACK  "https://detent.network/c5/firmware"
 
 /* Identity, filled in at boot. node_id is derived from the MAC so it is
  * unique without asking the user; they rename the node in My Nodes. */

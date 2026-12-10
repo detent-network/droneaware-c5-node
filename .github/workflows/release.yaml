@@ -11,9 +11,9 @@ on:
         type: boolean
         description: Create a draft GitHub release with the unsigned package (defaults to true)
       prerelease:
-        default: true
+        default: false
         type: boolean
-        description: Mark it as a pre-release. Keep this on for every 0.x beta.
+        description: Mark it as a pre-release. Off for 1.x releases; turn it on for a beta or a test build.
 jobs:
   build-and-publish:
     uses: ./.github/workflows/build.yaml

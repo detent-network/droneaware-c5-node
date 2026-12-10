@@ -9,11 +9,8 @@ wired together over a UART:
 - **Board B** sweeps the Wi-Fi channels for Remote ID and passes what it hears
   to board A. It never joins a network.
 
-> **Beta.** Versions `c5node-0.x` are beta releases for testers. Nodes running
-> them show a TEST badge in My Nodes. Expect changes before 1.0.
-
 Most people don't need to build anything: the browser installer at
-<https://droneaware.io/c5-beta/> installs the signed release and walks
+<https://droneaware.io/c5/> installs the signed release and walks
 through wiring and enrollment.
 
 ## Supported boards

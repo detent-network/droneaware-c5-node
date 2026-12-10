@@ -61,7 +61,7 @@ jobs:
         run: |
           V=$(sed -nE 's/^#define FW_VERSION +"([^"]+)".*/\1/p' main/node.h)
           mkdir -p dist
-          tar -C web -czf "dist/c5-beta-install-${V}.tar.gz" install
+          tar -C web -czf "dist/c5-install-${V}.tar.gz" install
           cp build-usb/c5node.bin "dist/${V}-unsigned.bin"
           (cd dist && sha256sum *)
 
