@@ -224,20 +224,20 @@ a { color: var(--accent); }
       <li><strong>Wire the two boards together</strong> using the <a href="#wiring">wiring table below</a>. Check each row, and push every wire fully onto its pin.</li>
       <li><strong>Plug board A into power</strong>: a USB charger or this computer. Plug nothing into board B; it gets its power from board A.
         <br>Within a few seconds board A's light blinks slowly, about once a second (blue on a KITC-A). That means its setup network is open.</li>
-      <li><strong>Get a setup code from DroneAware.</strong> The board's setup page calls it the DroneAware token. A code works only once and expires after 15 minutes, so get it now rather than earlier.
+      <li><strong>Get your DroneAware token.</strong> A token works only once and expires after 15 minutes, so get it now rather than earlier.
         <div id="codeBox" class="codebox hidden">
-          <p id="codeAsk"><button type="button" id="codeGet">Get a setup code</button></p>
+          <p id="codeAsk"><button type="button" id="codeGet">Get a DroneAware token</button></p>
           <div id="codeShown" class="hidden">
             <output id="codeValue" class="codevalue" aria-live="polite"></output>
             <p><button type="button" id="codeCopy">Copy</button>
-              <button type="button" id="codeNew" class="secondary">Get a new code</button></p>
+              <button type="button" id="codeNew" class="secondary">Get a new token</button></p>
             <p class="note">Valid for <span id="codeLeft"></span>. It adds the node to the DroneAware account signed in on this device.</p>
           </div>
-          <p id="codeSignIn" class="hidden">Sign in to DroneAware to get a code here:
+          <p id="codeSignIn" class="hidden">Sign in to DroneAware to get a token here:
             <a href="/login.html?next=%2Fc5%2F%23enroll">sign in</a>, then come back to this step.</p>
           <p id="codeMsg" class="note" role="status"></p>
         </div>
-        <p id="codeManual">Open <a href="https://droneaware.io/nodes.html"><strong>My Nodes</strong></a>, choose <strong>Add Node</strong>, and copy the code.</p></li>
+        <p id="codeManual">Open <a href="https://droneaware.io/nodes.html"><strong>My Nodes</strong></a>, choose <strong>Add Node</strong>, and copy the token.</p></li>
       <li><strong>Join the setup network on your phone.</strong> In your phone's Wi-Fi settings, join the network named <strong>DroneAware-Setup-</strong> followed by four characters. It has no password. The setup page should open by itself.
         <p class="tip"><strong>iPhone:</strong> if the setup page doesn't appear, tap the <span class="infoi" aria-label="info">i</span> button next to the DroneAware-Setup network, then tap the back arrow. The setup page pops up.</p>
         <p class="tip"><strong>Any phone:</strong> if it still doesn't appear, open a browser and go to any web address.</p></li>
@@ -564,12 +564,12 @@ $("tabEnroll").addEventListener("click", () => showTab("enroll"));
 for (const b of document.querySelectorAll("[data-goto]"))
   b.addEventListener("click", () => { showTab(b.dataset.goto); window.scrollTo({ top: 0, behavior: "smooth" }); });
 showTab(location.hash === "#enroll" ? "enroll" : "install");
-/* ---- Setup code -------------------------------------------------------------
- * Gets an enrollment code for the signed-in DroneAware account, so nobody has
+/* ---- DroneAware token -------------------------------------------------------------
+ * Gets an enrollment token for the signed-in DroneAware account, so nobody has
  * to leave this page for My Nodes. Only on droneaware.io, where the site's
  * sign-in lives; elsewhere the My Nodes instructions stay.
  * The session token goes only to the relative API path below, in a header.
- * Neither it nor the code is stored, logged or put in a URL, and a code is
+ * Neither it nor the token is stored, logged or put in a URL, and a token is
  * fetched only when the button is pressed. */
 const CODE_API = "/api/node/enrollment-token";
 let codeTimer = null, codeBusy = false;
@@ -608,7 +608,7 @@ async function codeFetch() {
   if (!session) { codeView("signin"); return; }
   codeBusy = true;
   $("codeGet").disabled = $("codeNew").disabled = true;
-  $("codeMsg").textContent = "Getting a code…";
+  $("codeMsg").textContent = "Getting a token…";
   let r;
   try {
     r = await fetch(CODE_API, { method: "POST", headers: { Authorization: "Bearer " + session }, cache: "no-store" });
@@ -629,7 +629,7 @@ async function codeFetch() {
     codeView("shown");
     const tick = () => {
       const left = Math.round((until - Date.now()) / 1000);
-      if (left <= 0) { codeClear("That code expired. Get a new one when you're ready."); return; }
+      if (left <= 0) { codeClear("That token expired. Get a new one when you're ready."); return; }
       $("codeLeft").textContent = left >= 60 ? `${Math.ceil(left / 60)} more minute${left > 60 ? "s" : ""}` : `${left} more seconds`;
     };
     tick();
@@ -640,19 +640,19 @@ async function codeFetch() {
     }
     codeView("signin");
   } else if (r.status === 403) {
-    codeView("ask", "Couldn't get a code for this account. Contact support@droneaware.io.");
+    codeView("ask", "Couldn't get a token for this account. Contact support@droneaware.io.");
     $("codeGet").disabled = true;
   } else if (r.status === 429) {
     const wait = Number(j && j.retry_after_seconds) || Number(r.headers.get("Retry-After")) || 60;
     codeHold(wait, j && typeof j.detail === "string" ? j.detail : "Too many requests. Wait a minute and try again.");
   } else {
-    $("codeMsg").textContent = "Couldn't get a code. Try again in a minute.";
+    $("codeMsg").textContent = "Couldn't get a token. Try again in a minute.";
   }
 }
 
 if (location.hostname === "droneaware.io" || location.hostname === "www.droneaware.io") {
   $("codeBox").classList.remove("hidden");
-  $("codeManual").innerHTML = "Or open <a href=\"/nodes.html\"><strong>My Nodes</strong></a>, choose <strong>Add Node</strong>, and copy the code there.";
+  $("codeManual").innerHTML = "Or open <a href=\"/nodes.html\"><strong>My Nodes</strong></a>, choose <strong>Add Node</strong>, and copy the token there.";
   codeView(siteSession() ? "ask" : "signin");
   $("codeGet").addEventListener("click", codeFetch);
   $("codeNew").addEventListener("click", codeFetch);
@@ -660,10 +660,10 @@ if (location.hostname === "droneaware.io" || location.hostname === "www.droneawa
     const code = $("codeValue").textContent;
     try {
       await navigator.clipboard.writeText(code);
-      $("codeMsg").textContent = "Copied. Paste it into the DroneAware token box on the board's setup page.";
+      $("codeMsg").textContent = "Copied. Paste it into the DroneAware token box on the setup page.";
     } catch (e) {
       getSelection().selectAllChildren($("codeValue"));
-      $("codeMsg").textContent = "Select the code above and copy it.";
+      $("codeMsg").textContent = "Select the token above and copy it.";
     }
   });
   window.addEventListener("pagehide", () => { clearInterval(codeTimer); $("codeValue").textContent = ""; });
