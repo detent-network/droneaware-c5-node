@@ -59,7 +59,7 @@ boards. Contributions are accepted under the terms in [LICENSE](LICENSE).
 
 Please report security problems privately, not as public issues, through
 [DroneAware's private vulnerability reporting](https://github.com/fduflyer/DroneAware-Node-Releases/security/advisories/new),
-or email support@droneaware.io.
+or email support@droneaware.io. The full policy is in [SECURITY.md](SECURITY.md).
 
 ## License
 
